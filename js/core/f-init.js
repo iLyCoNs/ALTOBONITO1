@@ -342,16 +342,19 @@
 
     // 7. Cinematic intro: paneo norte → izquierda → Lote 13 → idle
     //    Si el intro no arranca (ya jugó / sin lote 13), idle diferido.
-    var introStarted = _tryCinematicIntro();
-    if (!introStarted && window.FerrariIdleCam) {
+    var isTonePreview = window.location.search.indexOf('tonePreview=1') !== -1;
+    var introStarted = isTonePreview ? false : _tryCinematicIntro();
+    if (!introStarted && !isTonePreview && window.FerrariIdleCam) {
       window.FerrariIdleCam.scheduleStart(1500);
     }
-    document.addEventListener('ferrari:lotes-changed', function () {
-      if (_tryCinematicIntro()) return;
-      if (window.FerrariIdleCam && !window.FerrariIdleCam.isStarted()) {
-        window.FerrariIdleCam.scheduleStart(800);
-      }
-    }, { once: true });
+    if (!isTonePreview) {
+      document.addEventListener('ferrari:lotes-changed', function () {
+        if (_tryCinematicIntro()) return;
+        if (window.FerrariIdleCam && !window.FerrariIdleCam.isStarted()) {
+          window.FerrariIdleCam.scheduleStart(800);
+        }
+      }, { once: true });
+    }
 
     // 8. Tonos guardados (viewer + editor)
     if (window.FerrariTone && typeof window.FerrariTone.applySaved === 'function') {

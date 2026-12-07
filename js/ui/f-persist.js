@@ -372,7 +372,7 @@
           }
         }
         if (datos.tone && window.FerrariTone && window.FerrariTone.fromJSON) {
-          window.FerrariTone.fromJSON(datos.tone);
+          window.FerrariTone.fromJSON(datos.tone, { remote: true });
         }
         console.log('[Ferrari/Persist] datos.json cargado:', datos.lotes.length, 'lotes ·',
           (datos.geo && datos.geo.pins ? datos.geo.pins.length : 0), 'pins',

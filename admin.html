@@ -1089,11 +1089,36 @@
       color: #bae6fd;
     }
     .geo-warn-ico { flex-shrink: 0; font-size: 14px; line-height: 1.3; }
+    /* ══ ESTUDIO SOLAR Y COLOR 360 ══ */
+    .color-preview-wrap {
+      position: relative; width: 100%; height: 390px; border-radius: 14px; overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.10); background: #070910;
+    }
+    .color-preview-wrap iframe {
+      width: 100%; height: 100%; border: none; display: block;
+    }
+    .color-preview-hud {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px;
+    }
+    .color-chip-btn {
+      border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06);
+      color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 11.5px;
+      font-weight: 600; cursor: pointer; font-family: inherit; transition: all 0.16s;
+    }
+    .color-chip-btn:hover { background: rgba(201,168,76,0.20); border-color: rgba(201,168,76,0.48); }
+    .color-chip-btn.is-on {
+      background: rgba(224,183,79,0.24); border-color: rgba(224,183,79,0.72); color: #fde68a;
+    }
+    .color-chip-btn.is-sun {
+      background: linear-gradient(135deg, rgba(245,158,11,0.24), rgba(251,191,36,0.10));
+      border-color: rgba(251,191,36,0.52); color: #fef08a;
+    }
   </style>
   <!-- Configuración predeterminada y local -->
     <script src="config.js?v=16"></script>
   <script src="js/core/f-math-scale.js?v=12"></script>
   <script src="js/core/f-harmonize.js?v=5"></script>
+  <script src="js/tools/f-tone.js?v=4"></script>
   <script src="config.local.js" onerror="window.KPK_CONFIG=window.KPK_CONFIG||null"></script>
 </head>
 <body>
@@ -1193,6 +1218,10 @@
         <button type="button" class="sidebar-nav-btn" data-section="geometria" role="tab">
           <span class="sidebar-nav-ico">📐</span>
           <span class="sidebar-nav-meta"><strong>Geometría CAD</strong><span>Líneas, grosor y curvas</span></span>
+        </button>
+        <button type="button" class="sidebar-nav-btn" data-section="color" role="tab">
+          <span class="sidebar-nav-ico">☀</span>
+          <span class="sidebar-nav-meta"><strong>Sol y Color</strong><span>Brillo, luz y armonía</span></span>
         </button>
         <button type="button" class="sidebar-nav-btn" data-section="contacto" role="tab">
           <span class="sidebar-nav-ico">✉</span>
@@ -1703,6 +1732,181 @@
         </div>
       </div>
 
+      <div class="geo-studio admin-section" id="color-studio" data-admin-section="color" hidden>
+        <div class="geo-head">
+          <div>
+            <h2>Estudio Solar y Color 360°</h2>
+            <p>Elimina deslumbramientos solares y equilibra verdes, cielos y contraste en GPU (60 FPS) sin alterar las líneas de tus lotes. Se guarda en <b>data/datos.json</b>.</p>
+          </div>
+          <span class="geo-badge ok" id="color-status-badge">WebGL Listo</span>
+        </div>
+
+        <div class="ecard" style="padding:14px 16px;margin:0">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+            <div class="ecard-title" style="margin:0">Vista 360° en Vivo (WebGL GPU)</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <button type="button" class="color-chip-btn is-sun" id="btn-tone-auto" onclick="toneAutoCalibrate()">✨ Auto-Armonizar Foto 360°</button>
+              <button type="button" class="color-chip-btn" onclick="toneLookAtSun()" title="Apuntar la cámara hacia el sol detectado">👁 Ir al Sol</button>
+              <button type="button" class="color-chip-btn" onclick="toneStartPickSun()" title="Haz clic sobre el sol o reflejo en el visor 360">🎯 Marcar Sol</button>
+            </div>
+          </div>
+
+          <div class="color-preview-wrap">
+            <iframe id="tone-live-frame" src="" title="Vista previa 360° Solar y Color" allow="fullscreen"></iframe>
+          </div>
+
+          <div class="color-preview-hud">
+            <button type="button" class="color-chip-btn" id="btn-tone-split" onclick="toneToggleSplit()">⇄ Cortina Antes / Después</button>
+            <input type="range" id="tone-admin-split-range" min="0" max="100" value="50" oninput="toneSetSplitRatio(this.value)" style="width:160px;accent-color:#f59e0b;display:none">
+            <button type="button" class="color-chip-btn" id="btn-tone-bypass" onclick="toneToggleBypass()">👁 Ver Original</button>
+            <span id="tone-admin-sun-label" style="margin-left:auto;font-size:11.5px;color:#fde68a;font-weight:600">Sol: 0° / 32°</span>
+          </div>
+        </div>
+
+        <div class="geo-metrics">
+          <div class="geo-stat"><strong id="tone-m-blown">—</strong><span>Sobreexpuesto</span></div>
+          <div class="geo-stat"><strong id="tone-m-glare">—</strong><span>Brillo / Glare</span></div>
+          <div class="geo-stat"><strong id="tone-m-shadow">—</strong><span>Sombras densas</span></div>
+          <div class="geo-stat"><strong id="tone-m-sat">—</strong><span>Saturación media</span></div>
+          <div class="geo-stat"><strong id="tone-m-sun">—</strong><span>Intensidad sol</span></div>
+        </div>
+
+        <div class="ecard" style="padding:16px 18px;margin:0">
+          <div class="ecard-title">Presets Comerciales para el Cliente</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+            <button type="button" class="color-chip-btn" data-admin-tone-preset="natural" onclick="toneSetPreset('natural')">Natural (Original)</button>
+            <button type="button" class="color-chip-btn is-sun" data-admin-tone-preset="antisol" onclick="toneSetPreset('antisol')">☀ Anti-Sol Pro</button>
+            <button type="button" class="color-chip-btn" data-admin-tone-preset="polarizador" onclick="toneSetPreset('polarizador')">🕶 Polarizador Dron</button>
+            <button type="button" class="color-chip-btn" data-admin-tone-preset="armonia" onclick="toneSetPreset('armonia')">🌿 Armonía Verde Sur</button>
+            <button type="button" class="color-chip-btn" data-admin-tone-preset="dorado" onclick="toneSetPreset('dorado')">🌅 Luz Dorada</button>
+          </div>
+
+          <div class="egrid">
+            <div class="efield">
+              <label>Eliminar Brillo Especular (Anti-Glare)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="glareCut" data-tone-scale="100" min="0" max="100" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-glareCut">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Luminosidad del Sol (Atenuar / Realzar)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="sunPower" data-tone-scale="100" min="-100" max="60" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-sunPower">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Radio del Halo Solar</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="sunSpread" data-tone-scale="1" min="14" max="85" step="1" value="42" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-sunSpread">42°</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Altas Luces (Roll-off Cielo/Techos)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="highlights" data-tone-scale="100" min="0" max="90" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-highlights">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Recuperar Sombras (Bosques/Laderas)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="shadows" data-tone-scale="100" min="0" max="80" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-shadows">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Claridad / Anti-Neblina Aérea</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="dehaze" data-tone-scale="100" min="0" max="85" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-dehaze">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="ecard-title" style="margin-top:16px">Armonía Cromática para Masterplan</div>
+          <div class="egrid">
+            <div class="efield">
+              <label>Vibrance Inteligente (Revivir tonos lavados)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="vibrance" data-tone-scale="100" min="-30" max="85" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-vibrance">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Verdes / Praderas Naturales</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="foliage" data-tone-scale="100" min="-30" max="85" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-foliage">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Cielo y Agua (Polarizador)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="skyBoost" data-tone-scale="100" min="-30" max="85" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-skyBoost">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Exposición General</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="brightness" data-tone-scale="100" min="65" max="145" step="1" value="100" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-brightness">100%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Contraste</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="contrast" data-tone-scale="100" min="70" max="145" step="1" value="100" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-contrast">100%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Temperatura (Frío ↔ Cálido)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="warmth" data-tone-scale="1" min="-30" max="30" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-warmth">0</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Matiz (Verde ↔ Magenta)</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="tint" data-tone-scale="1" min="-25" max="25" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-tint">0</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Saturación Global</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="saturate" data-tone-scale="100" min="40" max="165" step="1" value="100" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-saturate">100%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Curva Fílmica ACES</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="filmic" data-tone-scale="100" min="0" max="85" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-filmic">0%</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Viñeta Suave</label>
+              <div class="geo-slider-row">
+                <input type="range" data-tone-key="vignette" data-tone-scale="100" min="0" max="50" step="1" value="0" oninput="toneSliderChanged()">
+                <span class="geo-slider-val" id="tone-val-vignette">0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="geo-actions-bar" style="margin-top:14px">
+            <button type="button" class="geo-btn-sec" onclick="toneResetDefaults()">↺ Restablecer Natural</button>
+            <button type="button" class="geo-btn-save" id="btn-tone-save" onclick="saveTone()">💾 Guardar Look 360° en GitHub</button>
+          </div>
+        </div>
+      </div>
+
       <div class="editor-placeholder admin-section" id="ed-placeholder" data-admin-section="lotes">
         <div class="ph-ico">✏️</div>
         <h3>Selecciona un Lote a Modificar</h3>
@@ -1844,7 +2048,7 @@ const CFG = {
 };
 
 /* ══ ESTADO ══ */
-let _sess = null, _lotes = [], _geo = null, _cid = null, _estado = 'disponible', _sha = null, _lotesSha = null, _uf = 38000;
+let _sess = null, _lotes = [], _geo = null, _tone = null, _toneAnalysis = null, _toneSplit = -1, _toneBypass = false, _cid = null, _estado = 'disponible', _sha = null, _lotesSha = null, _uf = 38000;
 let _lotesPreHarmonize = null, _geoPreviewCache = null, _geoPreviewMode = 'compare', _geoLastAppliedStats = null;
 let _backupSmartPins = null;
 try {
@@ -1979,14 +2183,18 @@ async function loadFromGitHub(forceBypassCache = false) {
       if (Array.isArray(parsed)) {
         _lotes = parsed;
         _geo = null;
+        _tone = null;
       } else {
         _lotes = parsed.lotes || [];
         _geo = parsed.geo || null;
+        _tone = parsed.tone || null;
       }
       _lotesPreHarmonize = null;
       _geoPreviewCache = null;
       _geoLastAppliedStats = null;
       if (_adminSection === 'geometria') renderGeometryStudio();
+  if (_adminSection === 'color') renderColorStudio();
+      if (_adminSection === 'color') renderColorStudio();
       console.log(`Cargados ${_lotes.length} lotes desde datos.json`);
     }
   } catch(e) { _lotes = []; _geo = null; showToast('Error cargando: ' + e.message, 'error'); }
@@ -3482,6 +3690,7 @@ async function saveAll() {
   try {
     const payload = { lotes: _lotes };
     if (_geo) payload.geo = _geo;
+    if (_tone) payload.tone = _tone;
     const jsonStr = JSON.stringify(payload, null, 2);
     // GitHub Contents API ~1MB práctico en base64; avisar si se acerca
     if (jsonStr.length > 900000) {
@@ -3843,6 +4052,194 @@ async function geoSaveGeometry() {
     if (btn) btn.disabled = false;
   }
 }
+
+/* ══ ESTUDIO SOLAR Y COLOR 360 ══ */
+function _toneDefaults() {
+  return Object.assign({}, (window.FerrariTone && window.FerrariTone.DEFAULTS) || {
+    brightness: 1, contrast: 1, saturate: 1, warmth: 0, tint: 0,
+    highlights: 0, shadows: 0, glareCut: 0, sunPower: 0,
+    sunYaw: 0, sunPitch: 32, sunSpread: 42,
+    dehaze: 0, vibrance: 0, foliage: 0, skyBoost: 0, filmic: 0, vignette: 0, preset: 'natural'
+  });
+}
+
+function _ensureToneState() {
+  if (!_tone || typeof _tone !== 'object') {
+    _tone = _toneDefaults();
+  } else {
+    _tone = Object.assign(_toneDefaults(), _tone);
+  }
+  return _tone;
+}
+
+function _tonePostToPreview(msg) {
+  const frame = document.getElementById('tone-live-frame');
+  if (frame && frame.contentWindow) {
+    try { frame.contentWindow.postMessage(msg, '*'); } catch (e) {}
+  }
+}
+
+function _syncColorStudioUI() {
+  const s = _ensureToneState();
+  document.querySelectorAll('#color-studio [data-tone-key]').forEach(el => {
+    const k = el.dataset.toneKey;
+    const scale = parseFloat(el.dataset.toneScale || '1');
+    const val = Number(s[k] != null ? s[k] : 0);
+    if (document.activeElement !== el) el.value = String(Math.round(val * scale));
+    const lbl = document.getElementById('tone-val-' + k);
+    if (lbl) {
+      const raw = Math.round(val * scale);
+      if (k === 'sunSpread') lbl.textContent = raw + '°';
+      else if (k === 'warmth' || k === 'tint') lbl.textContent = (raw > 0 ? '+' : '') + raw;
+      else if (k === 'sunPower' || k === 'vibrance' || k === 'foliage' || k === 'skyBoost') lbl.textContent = (raw > 0 ? '+' : '') + raw + '%';
+      else lbl.textContent = raw + '%';
+    }
+  });
+  document.querySelectorAll('[data-admin-tone-preset]').forEach(btn => {
+    btn.classList.toggle('is-on', btn.dataset.adminTonePreset === s.preset);
+  });
+  const sunLbl = document.getElementById('tone-admin-sun-label');
+  if (sunLbl) sunLbl.textContent = 'Sol: ' + Math.round(s.sunYaw || 0) + '° / ' + Math.round(s.sunPitch || 32) + '°';
+
+  const spBtn = document.getElementById('btn-tone-split');
+  const spRange = document.getElementById('tone-admin-split-range');
+  const bpBtn = document.getElementById('btn-tone-bypass');
+  if (spBtn) spBtn.classList.toggle('is-on', _toneSplit >= 0);
+  if (spRange) spRange.style.display = _toneSplit >= 0 ? 'inline-block' : 'none';
+  if (bpBtn) bpBtn.classList.toggle('is-on', _toneBypass);
+
+  const a = _toneAnalysis;
+  const setM = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setM('tone-m-blown', a ? a.blownPct + '%' : '—');
+  setM('tone-m-glare', a ? a.glarePct + '%' : '—');
+  setM('tone-m-shadow', a ? a.shadowPct + '%' : '—');
+  setM('tone-m-sat', a ? a.meanSat + '%' : '—');
+  setM('tone-m-sun', a ? a.sunStrength + '%' : '—');
+}
+
+function renderColorStudio() {
+  _ensureToneState();
+  const frame = document.getElementById('tone-live-frame');
+  if (frame && (!frame.getAttribute('src') || frame.getAttribute('src') === '')) {
+    frame.src = 'index.html?tonePreview=1';
+    frame.onload = () => {
+      setTimeout(() => {
+        _tonePostToPreview({ type: 'kpk:tone-apply', tone: _tone, saveLocal: false });
+      }, 350);
+    };
+  } else {
+    _tonePostToPreview({ type: 'kpk:tone-apply', tone: _tone, saveLocal: false });
+  }
+  _syncColorStudioUI();
+  if (!_toneAnalysis && window.FerrariTone && window.FerrariTone.analyzePanorama) {
+    window.FerrariTone.analyzePanorama('loteo360.jpg').then(stats => {
+      _toneAnalysis = stats;
+      _syncColorStudioUI();
+    }).catch(() => {});
+  }
+}
+
+function toneSliderChanged() {
+  const s = _ensureToneState();
+  s.preset = 'custom';
+  document.querySelectorAll('#color-studio [data-tone-key]').forEach(el => {
+    const k = el.dataset.toneKey;
+    const scale = parseFloat(el.dataset.toneScale || '1');
+    s[k] = parseFloat(el.value) / scale;
+  });
+  _syncColorStudioUI();
+  _tonePostToPreview({ type: 'kpk:tone-apply', tone: s, saveLocal: true });
+}
+
+function toneSetPreset(id) {
+  const T = window.FerrariTone;
+  const preset = (T && T.PRESETS && T.PRESETS[id]) || _toneDefaults();
+  const prevSun = _tone ? { sunYaw: _tone.sunYaw, sunPitch: _tone.sunPitch } : null;
+  _tone = Object.assign(_toneDefaults(), preset);
+  if (id !== 'natural' && prevSun && (Math.abs(prevSun.sunYaw) > 0.1 || Math.abs(prevSun.sunPitch - 32) > 0.1)) {
+    _tone.sunYaw = prevSun.sunYaw;
+    _tone.sunPitch = prevSun.sunPitch;
+  }
+  _syncColorStudioUI();
+  _tonePostToPreview({ type: 'kpk:tone-apply', tone: _tone, saveLocal: true });
+}
+
+async function toneAutoCalibrate() {
+  const btn = document.getElementById('btn-tone-auto');
+  if (btn) btn.disabled = true;
+  try {
+    const T = window.FerrariTone;
+    if (!T || !T.analyzePanorama || !T.computeAutoCalibration) {
+      throw new Error('Motor Solar & Color no disponible');
+    }
+    const stats = await T.analyzePanorama('loteo360.jpg');
+    _toneAnalysis = stats;
+    _tone = T.computeAutoCalibration(stats);
+    _syncColorStudioUI();
+    _tonePostToPreview({ type: 'kpk:tone-apply', tone: _tone, saveLocal: true });
+    showToast('✓ Auto-Armonía aplicada (Sol ' + stats.sunYaw + '°, sobreexp. ' + stats.blownPct + '%)', 'success');
+  } catch (e) {
+    showToast('No se pudo auto-calibrar: ' + e.message, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function toneStartPickSun() {
+  _tonePostToPreview({ type: 'kpk:tone-pick-sun' });
+  showToast('Haz clic sobre el sol o reflejo más brillante dentro del visor 360°', 'info');
+}
+
+function toneLookAtSun() {
+  _tonePostToPreview({ type: 'kpk:tone-lookat-sun' });
+}
+
+function toneToggleSplit() {
+  _toneSplit = _toneSplit >= 0 ? -1 : 0.5;
+  const r = document.getElementById('tone-admin-split-range');
+  if (r && _toneSplit >= 0) r.value = String(Math.round(_toneSplit * 100));
+  _syncColorStudioUI();
+  _tonePostToPreview({ type: 'kpk:tone-split', ratio: _toneSplit });
+}
+
+function toneSetSplitRatio(pct) {
+  _toneSplit = Math.max(0, Math.min(1, parseFloat(pct) / 100));
+  _tonePostToPreview({ type: 'kpk:tone-split', ratio: _toneSplit });
+}
+
+function toneToggleBypass() {
+  _toneBypass = !_toneBypass;
+  _syncColorStudioUI();
+  _tonePostToPreview({ type: 'kpk:tone-bypass', bypass: _toneBypass });
+}
+
+function toneResetDefaults() {
+  _toneSplit = -1;
+  _toneBypass = false;
+  _tone = _toneDefaults();
+  _syncColorStudioUI();
+  _tonePostToPreview({ type: 'kpk:tone-split', ratio: -1 });
+  _tonePostToPreview({ type: 'kpk:tone-bypass', bypass: false });
+  _tonePostToPreview({ type: 'kpk:tone-apply', tone: _tone, saveLocal: true });
+}
+
+async function saveTone() {
+  _ensureToneState();
+  try { localStorage.setItem('ferrari360_tone', JSON.stringify(_tone)); } catch (e) {}
+  await saveAll();
+}
+
+window.addEventListener('message', (ev) => {
+  const msg = ev && ev.data;
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.type === 'kpk:tone-state' && msg.tone) {
+    _tone = msg.tone;
+    if (msg.analysis) _toneAnalysis = msg.analysis;
+    if (typeof msg.splitRatio === 'number') _toneSplit = msg.splitRatio;
+    if (typeof msg.bypassOriginal === 'boolean') _toneBypass = msg.bypassOriginal;
+    if (_adminSection === 'color') _syncColorStudioUI();
+  }
+});
 
 /* ══ CONFETTI ══ */
 function confetti() {

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:wght@500;600;700&family=Josefin+Sans:wght@400;500;600&family=Montserrat:wght@500;600;700&family=Outfit:wght@400;500;600&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="pannellum.css?v=7">
-  <link rel="stylesheet" href="css/ferrari.css?v=54">
+  <link rel="stylesheet" href="css/ferrari.css?v=56">
   <!-- Pills dock/CTA glass (vence a ferrari). Clásico: css/kbd-buttons-classic.css al final. -->
   <link rel="stylesheet" href="css/kbd-buttons-glass.css?v=4">
   <link rel="stylesheet" href="css/f-gallery.css?v=1">
@@ -385,29 +385,58 @@
       </button>
     </div>
 
-    <div id="tone-look-panel" class="kpk-width-panel tone-look-panel" style="display:none" aria-label="Tonos del 360">
-      <div class="kpk-width-panel-header" style="flex-direction:column; align-items:flex-start; gap:10px;">
+    <div id="tone-look-panel" class="kpk-width-panel tone-look-panel" style="display:none" aria-label="Estudio Solar y Color 360">
+      <div class="kpk-width-panel-header" style="flex-direction:column; align-items:flex-start; gap:8px;">
+        <div class="tone-quick-row">
+          <button type="button" id="tone-auto-btn" class="tone-preset-chip tone-preset-chip--sun" style="flex:1">✨ Auto-Armonizar</button>
+          <button type="button" id="tone-pick-sun-btn" class="tone-preset-chip" title="Clic en el sol dentro del 360">🎯 Sol</button>
+        </div>
+        <div class="tone-quick-row">
+          <button type="button" id="tone-split-btn" class="tone-preset-chip" style="flex:1">⇄ Cortina Antes/Desp.</button>
+          <button type="button" id="tone-bypass-btn" class="tone-preset-chip">👁 Original</button>
+        </div>
+        <input type="range" id="tone-split-range" min="0" max="100" step="1" value="50" style="display:none" aria-label="Comparador Antes y Después">
+        <div id="tone-sun-coords" class="tone-balance-hint">Sol: 0° / 32° · GPU WebGL 60 FPS</div>
         <div class="tone-preset-row">
           <button type="button" class="tone-preset-chip" data-tone-preset="natural">Natural</button>
-          <button type="button" class="tone-preset-chip" data-tone-preset="vivo">Vivo Los Lagos</button>
-          <button type="button" class="tone-preset-chip" data-tone-preset="calido">Cálido</button>
-          <button type="button" class="tone-preset-chip" data-tone-preset="niebla">Niebla sur</button>
-          <button type="button" class="tone-preset-chip tone-preset-chip--sun" data-tone-preset="antisol">Anti-sol natural</button>
+          <button type="button" class="tone-preset-chip tone-preset-chip--sun" data-tone-preset="antisol">Anti-Sol Pro</button>
+          <button type="button" class="tone-preset-chip" data-tone-preset="polarizador">Polarizador</button>
+          <button type="button" class="tone-preset-chip" data-tone-preset="armonia">Verde Sur</button>
+          <button type="button" class="tone-preset-chip" data-tone-preset="dorado">Luz Dorada</button>
         </div>
-        <div class="tone-slider-row"><span>Brillo</span><span id="tone-brightness-val">100%</span></div>
-        <input type="range" id="tone-brightness" min="70" max="130" step="1" value="100" aria-label="Brillo">
-        <div class="tone-slider-row"><span>Contraste</span><span id="tone-contrast-val">100%</span></div>
-        <input type="range" id="tone-contrast" min="70" max="140" step="1" value="100" aria-label="Contraste">
-        <div class="tone-slider-row"><span>Saturación</span><span id="tone-saturate-val">100%</span></div>
-        <input type="range" id="tone-saturate" min="40" max="180" step="1" value="100" aria-label="Saturación">
-        <div class="tone-slider-row"><span>Calidez</span><span id="tone-warmth-val">0</span></div>
-        <input type="range" id="tone-warmth" min="-30" max="30" step="1" value="0" aria-label="Calidez">
-        <div class="tone-slider-row"><span>Altas luces</span><span id="tone-highlights-val">0%</span></div>
-        <input type="range" id="tone-highlights" min="0" max="80" step="1" value="0" aria-label="Reducción de altas luces">
+        <div class="tone-subhead">Sol y Anti-Brillo</div>
+        <div class="tone-slider-row"><span>Eliminar Brillo (Anti-Glare)</span><span id="tone-glare-val">0%</span></div>
+        <input type="range" id="tone-glare" min="0" max="100" step="1" value="0" aria-label="Eliminar Brillo">
+        <div class="tone-slider-row"><span>Luminosidad del Sol</span><span id="tone-sun-power-val">0%</span></div>
+        <input type="range" id="tone-sun-power" min="-100" max="60" step="1" value="0" aria-label="Luminosidad del Sol">
+        <div class="tone-slider-row"><span>Radio Solar</span><span id="tone-sun-spread-val">42°</span></div>
+        <input type="range" id="tone-sun-spread" min="14" max="85" step="1" value="42" aria-label="Radio Solar">
+        <div class="tone-slider-row"><span>Altas luces (Roll-off)</span><span id="tone-highlights-val">0%</span></div>
+        <input type="range" id="tone-highlights" min="0" max="90" step="1" value="0" aria-label="Reducción de altas luces">
         <div class="tone-slider-row"><span>Recuperar sombras</span><span id="tone-shadows-val">0%</span></div>
-        <input type="range" id="tone-shadows" min="0" max="60" step="1" value="0" aria-label="Recuperación de sombras">
-        <p class="tone-balance-hint">Corrección uniforme sobre el 360 completo, sin halos ni máscaras localizadas.</p>
-        <div class="tone-slider-row"><span>Viñeta</span><span id="tone-vignette-val">0%</span></div>
+        <input type="range" id="tone-shadows" min="0" max="80" step="1" value="0" aria-label="Recuperación de sombras">
+        <div class="tone-slider-row"><span>Claridad / Anti-Neblina</span><span id="tone-dehaze-val">0%</span></div>
+        <input type="range" id="tone-dehaze" min="0" max="85" step="1" value="0" aria-label="Anti-Neblina">
+        <div class="tone-subhead">Armonía de Colores</div>
+        <div class="tone-slider-row"><span>Vibrance inteligente</span><span id="tone-vibrance-val">0%</span></div>
+        <input type="range" id="tone-vibrance" min="-30" max="85" step="1" value="0" aria-label="Vibrance">
+        <div class="tone-slider-row"><span>Verdes / Praderas</span><span id="tone-foliage-val">0%</span></div>
+        <input type="range" id="tone-foliage" min="-30" max="85" step="1" value="0" aria-label="Verdes">
+        <div class="tone-slider-row"><span>Cielo / Agua</span><span id="tone-sky-val">0%</span></div>
+        <input type="range" id="tone-sky" min="-30" max="85" step="1" value="0" aria-label="Cielo y Agua">
+        <div class="tone-slider-row"><span>Exposición</span><span id="tone-brightness-val">100%</span></div>
+        <input type="range" id="tone-brightness" min="65" max="145" step="1" value="100" aria-label="Exposición">
+        <div class="tone-slider-row"><span>Contraste</span><span id="tone-contrast-val">100%</span></div>
+        <input type="range" id="tone-contrast" min="70" max="145" step="1" value="100" aria-label="Contraste">
+        <div class="tone-slider-row"><span>Saturación global</span><span id="tone-saturate-val">100%</span></div>
+        <input type="range" id="tone-saturate" min="40" max="165" step="1" value="100" aria-label="Saturación">
+        <div class="tone-slider-row"><span>Temperatura</span><span id="tone-warmth-val">0</span></div>
+        <input type="range" id="tone-warmth" min="-30" max="30" step="1" value="0" aria-label="Temperatura">
+        <div class="tone-slider-row"><span>Matiz (Verde/Magenta)</span><span id="tone-tint-val">0</span></div>
+        <input type="range" id="tone-tint" min="-25" max="25" step="1" value="0" aria-label="Matiz">
+        <div class="tone-slider-row"><span>Fílmico ACES</span><span id="tone-filmic-val">0%</span></div>
+        <input type="range" id="tone-filmic" min="0" max="85" step="1" value="0" aria-label="Fílmico ACES">
+        <div class="tone-slider-row"><span>Viñeta suave</span><span id="tone-vignette-val">0%</span></div>
         <input type="range" id="tone-vignette" min="0" max="50" step="1" value="0" aria-label="Viñeta">
         <button type="button" id="tone-reset-btn" class="kpk-action-btn" style="width:100%; margin-top:4px;">Reset tonos</button>
       </div>
@@ -680,7 +709,7 @@
   <script src="js/ui/f-panel.js?v=27"></script>
   <script src="js/ui/f-hud.js?v=20"></script>
   <script src="js/tools/f-street-network.js?v=16"></script>
-  <script src="js/ui/f-persist.js?v=20"></script>
+  <script src="js/ui/f-persist.js?v=21"></script>
   <script src="js/ui/f-brand-dock.js?v=21"></script>
   <script src="js/ui/f-buyer-dock.js?v=20"></script>
   <script src="js/ui/f-lote-panel.js?v=20"></script>
@@ -703,7 +732,7 @@
   <script src="js/tools/f-geo-tools.js?v=17"></script>
   <script src="js/tools/f-kmz-calco.js?v=2"></script>
   <script src="js/tools/f-amenities.js?v=1"></script>
-  <script src="js/tools/f-tone.js?v=3"></script>
+  <script src="js/tools/f-tone.js?v=4"></script>
 
   <!-- Ferrari Device: detección de capacidad (debe ir antes de f-init) -->
   <script src="js/core/f-device.js?v=8"></script>
@@ -714,7 +743,7 @@
   <script src="js/ui/f-weather.js?v=7"></script>
 
   <!-- Ferrari Init: último, arranca todo -->
-  <script src="js/core/f-init.js?v=28"></script>
+  <script src="js/core/f-init.js?v=29"></script>
 
 </body>
 </html>
