@@ -517,9 +517,31 @@
     return out;
   }
 
+  function _cleanStreetStubs(rawPuntos, alt) {
+    if (!Array.isArray(rawPuntos) || rawPuntos.length < 4) return rawPuntos;
+    const pts = rawPuntos.map(function (p) { return p.slice(); });
+    if (pts.length >= 4) {
+      const gN = pts.slice(-3).map(function (p) { return toGround(p, alt); });
+      const tailLen = Math.hypot(gN[2].x - gN[1].x, gN[2].z - gN[1].z);
+      const dx1 = gN[1].x - gN[0].x, dz1 = gN[1].z - gN[0].z;
+      const dx2 = gN[2].x - gN[1].x, dz2 = gN[2].z - gN[1].z;
+      const angTail = Math.abs(Math.atan2(dx1 * dz2 - dz1 * dx2, dx1 * dx2 + dz1 * dz2) * 180 / Math.PI);
+      if (tailLen < 2.8 && angTail > 18) pts.splice(pts.length - 2, 1);
+    }
+    if (pts.length >= 4) {
+      const g0 = pts.slice(0, 3).map(function (p) { return toGround(p, alt); });
+      const headLen = Math.hypot(g0[1].x - g0[0].x, g0[1].z - g0[0].z);
+      const hx1 = g0[1].x - g0[0].x, hz1 = g0[1].z - g0[0].z;
+      const hx2 = g0[2].x - g0[1].x, hz2 = g0[2].z - g0[1].z;
+      const angHead = Math.abs(Math.atan2(hx1 * hz2 - hz1 * hx2, hx1 * hx2 + hz1 * hz2) * 180 / Math.PI);
+      if (headLen < 2.8 && angHead > 18) pts.splice(1, 1);
+    }
+    return pts;
+  }
+
   function _resampleStreetGround(g, stepM, keepCornersDeg) {
     if (!Array.isArray(g) || g.length <= 2) return (g || []).map(function (p) { return { x: p.x, z: p.z }; });
-    const cornerDeg = keepCornersDeg != null ? keepCornersDeg : 32;
+    const cornerDeg = keepCornersDeg != null ? keepCornersDeg : 46;
     const corners = [0];
     for (let i = 1; i < g.length - 1; i++) {
       const dx1 = g[i].x - g[i - 1].x, dz1 = g[i].z - g[i - 1].z;
@@ -580,7 +602,9 @@
     const lockAnchors = Array.isArray(opts.lockAnchors) ? opts.lockAnchors : [];
 
     if (!Array.isArray(rawPuntos) || rawPuntos.length <= 2) return rawPuntos;
-    const rawG = rawPuntos.map(function (p) { return toGround(p, alt); });
+    const cleanedPuntos = _cleanStreetStubs(rawPuntos, alt);
+    if (cleanedPuntos.length <= 2) return cleanedPuntos;
+    const rawG = cleanedPuntos.map(function (p) { return toGround(p, alt); });
 
     const a0 = rawG[0], b0 = rawG[rawG.length - 1];
     const adx = b0.x - a0.x, adz = b0.z - a0.z, alen = Math.hypot(adx, adz) || 1;
@@ -589,37 +613,15 @@
       maxStraightDev = Math.max(maxStraightDev, Math.abs((rawG[i].x - a0.x) * adz - (rawG[i].z - a0.z) * adx) / alen);
     }
     if (maxStraightDev < 0.25 && !lockAnchors.length) {
-      return [rawPuntos[0].slice(), rawPuntos[rawPuntos.length - 1].slice()];
+      return [cleanedPuntos[0].slice(), cleanedPuntos[cleanedPuntos.length - 1].slice()];
     }
     if (rawG.length === 3 && maxStraightDev < 0.25) {
       const dx = b0.x - a0.x, dz = b0.z - a0.z, l2 = dx * dx + dz * dz || 1;
       const t = ((rawG[1].x - a0.x) * dx + (rawG[1].z - a0.z) * dz) / l2;
-      return [rawPuntos[0].slice(), toSphere(a0.x + t * dx, a0.z + t * dz, alt), rawPuntos[2].slice()];
+      return [cleanedPuntos[0].slice(), toSphere(a0.x + t * dx, a0.z + t * dz, alt), cleanedPuntos[2].slice()];
     }
 
-    let totalLen = 0;
-    for (let i = 0; i < rawG.length - 1; i++) {
-      totalLen += Math.hypot(rawG[i + 1].x - rawG[i].x, rawG[i + 1].z - rawG[i].z);
-    }
-    const avgStep = totalLen / Math.max(1, rawG.length - 1);
-
-    let work = rawG.map(function (p) { return { x: p.x, z: p.z }; });
-    if (avgStep > 4.2 && rawG.length <= 30) {
-      const dens = [];
-      for (let i = 0; i < work.length - 1; i++) {
-        const p1 = work[i], p2 = work[i + 1];
-        const p0 = i > 0 ? work[i - 1] : { x: 2 * p1.x - p2.x, z: 2 * p1.z - p2.z };
-        const p3 = i + 2 < work.length ? work[i + 2] : { x: 2 * p2.x - p1.x, z: 2 * p2.z - p1.z };
-        const segLen = Math.hypot(p2.x - p1.x, p2.z - p1.z);
-        const sub = Math.max(1, Math.ceil(segLen / 2.6));
-        const seg = _catmullRomSegment(p0, p1, p2, p3, sub);
-        for (let k = 0; k < seg.length; k++) dens.push(seg[k]);
-      }
-      dens.push(work[work.length - 1]);
-      work = dens;
-    }
-
-    work = _resampleStreetGround(work, Math.min(2.8, stepM), 32);
+    let work = _resampleStreetGround(rawG, Math.min(2.5, stepM), 46);
 
     const clampToOrig = function (pt, cap) {
       let bestX = pt.x, bestZ = pt.z, bestD = Infinity;
@@ -642,13 +644,7 @@
       const out = arr.map(function (p) { return { x: p.x, z: p.z, corner: p.corner }; });
       for (let i = 1; i < arr.length - 1; i++) {
         if (arr[i].corner) continue;
-        let cap = maxDevM;
-        for (let ai = 0; ai < lockAnchors.length; ai++) {
-          if (Math.hypot(arr[i].x - lockAnchors[ai].x, arr[i].z - lockAnchors[ai].z) < 1.35) {
-            cap = Math.min(cap, 0.30);
-            break;
-          }
-        }
+        const cap = maxDevM;
         const midX = 0.5 * (arr[i - 1].x + arr[i + 1].x);
         const midZ = 0.5 * (arr[i - 1].z + arr[i + 1].z);
         const nx = arr[i].x + w * (midX - arr[i].x);
@@ -665,7 +661,7 @@
       work = taubinPass(work, -0.50);
     }
 
-    work = _resampleStreetGround(work, stepM, 32);
+    work = _resampleStreetGround(work, stepM, 46);
     return work.map(function (p) { return toSphere(p.x, p.z, alt); });
   }
 
@@ -850,7 +846,17 @@
         for (let v = 1; v < signedTurns.length - 1; v++) {
           if (signedTurns[v] == null || signedTurns[v - 1] == null || signedTurns[v + 1] == null) continue;
           const expected = 0.5 * (signedTurns[v - 1] + signedTurns[v + 1]);
-          if (Math.abs(signedTurns[v] - expected) > 1.05) kinks++;
+          const tolTurn = Math.max(1.25, 0.30 * Math.abs(signedTurns[v]));
+          const dDiff = Math.abs(signedTurns[v] - expected);
+          const zig = signedTurns[v] * signedTurns[v - 1] < -0.5 && signedTurns[v] * signedTurns[v + 1] < -0.5 && dDiff > 2.0;
+          if (dDiff > tolTurn || zig) kinks++;
+        }
+        if (g.length >= 4) {
+          for (let ei = 0; ei < g.length - 1; ei += (g.length - 2)) {
+            const el = Math.hypot(g[ei + 1].x - g[ei].x, g[ei + 1].z - g[ei].z);
+            const tEdge = ei === 0 ? signedTurns[0] : signedTurns[signedTurns.length - 1];
+            if (el < 2.6 && tEdge != null && Math.abs(tEdge) > 18) kinks++;
+          }
         }
       }
 
@@ -923,7 +929,11 @@
       }
     }
     for (let v = 1; v < turns.length - 1; v++) {
-      if (Math.abs(turns[v] - 0.5 * (turns[v - 1] + turns[v + 1])) > 1.05) return false;
+      const exp = 0.5 * (turns[v - 1] + turns[v + 1]);
+      const tol = Math.max(1.25, 0.30 * Math.abs(turns[v]));
+      const dDiff = Math.abs(turns[v] - exp);
+      const zig = turns[v] * turns[v - 1] < -0.5 && turns[v] * turns[v + 1] < -0.5 && dDiff > 2.0;
+      if (dDiff > tol || zig) return false;
     }
     return true;
   }
@@ -951,18 +961,25 @@
       for (let ei = 0; ei < endIdxs.length; ei++) {
         const idx = endIdxs[ei];
         const pt = gA[idx];
+        let bestParent = null;
+        let bestParentD = 1.35;
         for (let j = 0; j < calles.length; j++) {
           if (i === j) continue;
           const cB = calles[j];
           const gB = gMap.get(cB.id);
           for (let s = 0; s < gB.length - 1; s++) {
             const res = _projSeg(pt, gB[s], gB[s + 1]);
-            if (res.t >= -0.02 && res.t <= 1.02 && res.dist < 0.45) {
-              links.push({ child: cA, endIdx: idx, parent: cB });
-              break;
+            const tc = Math.max(0, Math.min(1, res.t));
+            const qx = gB[s].x + tc * (gB[s + 1].x - gB[s].x);
+            const qz = gB[s].z + tc * (gB[s + 1].z - gB[s].z);
+            const dSeg = Math.hypot(pt.x - qx, pt.z - qz);
+            if (res.t >= -0.05 && res.t <= 1.05 && dSeg < bestParentD) {
+              bestParentD = dSeg;
+              bestParent = cB;
             }
           }
         }
+        if (bestParent) links.push({ child: cA, isStart: idx === 0, parent: bestParent });
       }
     }
 
@@ -977,14 +994,14 @@
       for (let li = 0; li < links.length; li++) {
         if (links[li].parent.id === item.id) {
           const cg = gMap.get(links[li].child.id);
-          if (cg) lockAnchors.push(cg[links[li].endIdx]);
+          if (cg && cg.length) lockAnchors.push(cg[links[li].isStart ? 0 : (cg.length - 1)]);
         }
       }
 
       const nextPts = fairCurvedStreet(item.puntos, {
         maxDevM: maxDevM,
         stepM: stepM,
-        cycles: 20,
+        cycles: 30,
         lockAnchors: lockAnchors,
         altitudeM: alt
       });
@@ -1015,12 +1032,14 @@
       }
     }
 
-    // Re-acoplar extremos de calles en T sobre el eje ya suavizado
+    // Re-acoplar extremos de calles en T sobre el eje ya suavizado con transición suave en cola
     for (let li = 0; li < links.length; li++) {
       const lk = links[li];
       const gParent = gMap.get(lk.parent.id);
       const gChild = lk.child.puntos.map(function (p) { return toGround(p, alt); });
-      const ep = gChild[lk.endIdx];
+      if (gChild.length < 2) continue;
+      const epIdx = lk.isStart ? 0 : (gChild.length - 1);
+      const ep = gChild[epIdx];
       let best = null;
       for (let s = 0; s < gParent.length - 1; s++) {
         const res = _projSeg(ep, gParent[s], gParent[s + 1]);
@@ -1028,16 +1047,265 @@
         const qx = gParent[s].x + tc * (gParent[s + 1].x - gParent[s].x);
         const qz = gParent[s].z + tc * (gParent[s + 1].z - gParent[s].z);
         const d = Math.hypot(ep.x - qx, ep.z - qz);
-        if (d < 1.2 && (!best || d < best.d)) best = { x: qx, z: qz, d: d };
+        if (d < 1.85 && (!best || d < best.d)) best = { x: qx, z: qz, d: d };
       }
-      if (best && best.d > 0.002) {
-        lk.child.puntos[lk.endIdx] = toSphere(best.x, best.z, alt);
+      if (best && best.d > 0.008) {
+        const dx = best.x - ep.x, dz = best.z - ep.z;
+        const dir = lk.isStart ? 1 : -1;
+        const kMax = gChild.length >= 5 ? Math.min(6, Math.floor((gChild.length - 2) / 2)) : (gChild.length === 4 ? 1 : 0);
+        for (let step = 0; step <= kMax; step++) {
+          const vi = epIdx + dir * step;
+          const u = 1 - step / (kMax + 1);
+          const w = 0.5 - 0.5 * Math.cos(Math.PI * u);
+          gChild[vi] = { x: gChild[vi].x + dx * w, z: gChild[vi].z + dz * w };
+          lk.child.puntos[vi] = toSphere(gChild[vi].x, gChild[vi].z, alt);
+        }
+        gMap.set(lk.child.id, gChild);
         lk.child._streetPolygon = _createStreetPolygon(lk.child.puntos, lk.child.anchoAngular || 1.0);
         lk.child._streetPolyDirty = false;
+        const scChild = _computeCentroidSphere(lk.child.puntos, alt);
+        if (scChild) lk.child._pinCentroid = scChild;
       }
     }
 
     return { streetsSmoothed: streetsSmoothed, maxDriftM: Math.round(maxDriftM * 1000) / 1000 };
+  }
+
+  function _intersectLines2D(p1, p2, q1, q2) {
+    const d1x = p2.x - p1.x, d1z = p2.z - p1.z;
+    const d2x = q2.x - q1.x, d2z = q2.z - q1.z;
+    const den = d1x * d2z - d1z * d2x;
+    if (Math.abs(den) < 1e-8) return null;
+    const t = ((q1.x - p1.x) * d2z - (q1.z - p1.z) * d2x) / den;
+    return { x: p1.x + t * d1x, z: p1.z + t * d1z };
+  }
+
+  /**
+   * Centra avenidas/calles rectas entre manzanas flanqueantes cuando están descentradas
+   * o invaden bordes de lotes vecinos, alineando ambas aceras por sus medianeras.
+   */
+  function _harmonizeStraightCorridors(polys, calles, retornos, dryRun, opts) {
+    if (!polys.length || !calles.length) return { corridorsCentered: 0, corridorLotsAdjusted: 0 };
+    const alt = (opts && opts.altitudeM) || DEFAULT_ALT;
+    const retList = retornos || [];
+    const workPolys = dryRun
+      ? polys.map(function (p) {
+          return {
+            id: p.id,
+            titulo: p.titulo,
+            origPts: p.pts.map(function (q) { return { x: q.x, z: q.z }; }),
+            pts: p.pts.map(function (q) { return { x: q.x, z: q.z }; })
+          };
+        })
+      : polys;
+
+    let corridorsCentered = 0;
+    const adjustedSet = new Set();
+
+    const otherCurbMap = new Map();
+    for (let ci = 0; ci < calles.length; ci++) {
+      const s = _streetSidesGround(calles[ci].puntos, calles[ci].anchoAngular || 1.0, alt);
+      otherCurbMap.set(calles[ci].id, [s.left, s.right]);
+    }
+
+    for (let ci = 0; ci < calles.length; ci++) {
+      const item = calles[ci];
+      if (!item.puntos || item.puntos.length < 2) continue;
+      const gC = item.puntos.map(function (p) { return toGround(p, alt); });
+      const a0 = gC[0], b0 = gC[gC.length - 1];
+      const dAB = Math.hypot(b0.x - a0.x, b0.z - a0.z);
+      if (dAB < 12) continue;
+      if (_isNearRoundabout(a0.x, a0.z, retList, 1.5) || _isNearRoundabout(b0.x, b0.z, retList, 1.5)) continue;
+
+      let maxDev = 0;
+      for (let k = 0; k < gC.length; k++) {
+        maxDev = Math.max(maxDev, Math.abs((gC[k].x - a0.x) * (b0.z - a0.z) - (gC[k].z - a0.z) * (b0.x - a0.x)) / dAB);
+      }
+      if (maxDev > 0.35) continue;
+
+      const sidesInit = _streetSidesGround(item.puntos, item.anchoAngular || 1.0, alt);
+      if (!sidesInit.left.length || !sidesInit.right.length) continue;
+      const nS = sidesInit.left.length;
+      const w0 = 0.5 * Math.hypot(sidesInit.left[0].x - sidesInit.right[0].x, sidesInit.left[0].z - sidesInit.right[0].z);
+      const wMid = 0.5 * Math.hypot(
+        sidesInit.left[Math.floor(nS / 2)].x - sidesInit.right[Math.floor(nS / 2)].x,
+        sidesInit.left[Math.floor(nS / 2)].z - sidesInit.right[Math.floor(nS / 2)].z
+      );
+      const w1 = 0.5 * Math.hypot(sidesInit.left[nS - 1].x - sidesInit.right[nS - 1].x, sidesInit.left[nS - 1].z - sidesInit.right[nS - 1].z);
+      const halfW = Math.min(wMid, 0.5 * (w0 + w1));
+      if (halfW < 0.3) continue;
+
+      const ux = (b0.x - a0.x) / dAB, uz = (b0.z - a0.z) / dAB;
+      const nx = -uz, nz = ux;
+      const leftPts = [], rightPts = [];
+      for (let pi = 0; pi < workPolys.length; pi++) {
+        const g = workPolys[pi].pts;
+        for (let vi = 0; vi < g.length; vi++) {
+          const p = g[vi];
+          if (_isNearRoundabout(p.x, p.z, retList, 4.2)) continue;
+          const s = (p.x - a0.x) * ux + (p.z - a0.z) * uz;
+          const perp = (p.x - a0.x) * nx + (p.z - a0.z) * nz;
+          if (s >= -2.0 && s <= dAB + 2.0 && Math.abs(perp) <= halfW + 0.38) {
+            if (perp >= -0.25) leftPts.push({ s: s, perp: perp });
+            else rightPts.push({ s: s, perp: perp });
+          }
+        }
+      }
+      if (leftPts.length < 2 || rightPts.length < 2) continue;
+      const spanL = Math.max.apply(null, leftPts.map(function (x) { return x.s; })) - Math.min.apply(null, leftPts.map(function (x) { return x.s; }));
+      const spanR = Math.max.apply(null, rightPts.map(function (x) { return x.s; })) - Math.min.apply(null, rightPts.map(function (x) { return x.s; }));
+      if (spanL < dAB * 0.55 || spanR < dAB * 0.55) continue;
+
+      let avgL = 0, avgR = 0;
+      leftPts.forEach(function (x) { avgL += x.perp; });
+      rightPts.forEach(function (x) { avgR += Math.abs(x.perp); });
+      avgL /= leftPts.length;
+      avgR /= rightPts.length;
+
+      // Solo intervenir si una acera invade realmente la calzada (<0.95m) o el pasillo completo es estrecho
+      const invadesOrCrooked = Math.min(avgL, avgR) < 0.95 || (avgL + avgR) < Math.min(2.2, halfW * 1.85);
+      if (!invadesOrCrooked) continue;
+
+      const fitLine = function (arr) {
+        let ms = 0, mp = 0;
+        arr.forEach(function (x) { ms += x.s; mp += x.perp; });
+        ms /= arr.length; mp /= arr.length;
+        let num = 0, den = 0;
+        arr.forEach(function (x) { num += (x.s - ms) * (x.perp - mp); den += (x.s - ms) * (x.s - ms); });
+        const sl = den > 1e-4 ? num / den : 0;
+        return { intercept: mp - sl * ms, slope: sl };
+      };
+      const fL = fitLine(leftPts), fR = fitLine(rightPts);
+      const midInt = 0.5 * (fL.intercept + fR.intercept);
+      const midSlope = 0.5 * (fL.slope + fR.slope);
+
+      const findParent = function (pt) {
+        for (let oi = 0; oi < calles.length; oi++) {
+          if (calles[oi].id === item.id) continue;
+          const go = calles[oi].puntos.map(function (p) { return toGround(p, alt); });
+          for (let s = 0; s < go.length - 1; s++) {
+            const r = _projSeg(pt, go[s], go[s + 1]);
+            if (r.t >= -0.02 && r.t <= 1.02 && r.dist < 1.5) return go;
+          }
+        }
+        return null;
+      };
+      const p0Parent = findParent(a0);
+      const p1Parent = findParent(b0);
+      const allS = leftPts.concat(rightPts).map(function (x) { return x.s; });
+      const sMin = Math.min.apply(null, allS);
+      const sMax = Math.max.apply(null, allS);
+
+      let np0 = {
+        x: a0.x + ux * (p0Parent ? 0 : sMin) + nx * (midInt + midSlope * (p0Parent ? 0 : sMin)),
+        z: a0.z + uz * (p0Parent ? 0 : sMin) + nz * (midInt + midSlope * (p0Parent ? 0 : sMin))
+      };
+      let np1 = {
+        x: a0.x + ux * (p1Parent ? dAB : sMax) + nx * (midInt + midSlope * (p1Parent ? dAB : sMax)),
+        z: a0.z + uz * (p1Parent ? dAB : sMax) + nz * (midInt + midSlope * (p1Parent ? dAB : sMax))
+      };
+      const snapToParent = function (fixedEnd, freeEnd, parentPts) {
+        const ext = { x: fixedEnd.x + (freeEnd.x - fixedEnd.x) * 1.2, z: fixedEnd.z + (freeEnd.z - fixedEnd.z) * 1.2 };
+        for (let s = 0; s < parentPts.length - 1; s++) {
+          const ix = _intersectLines2D(fixedEnd, ext, parentPts[s], parentPts[s + 1]);
+          if (ix && Math.hypot(ix.x - freeEnd.x, ix.z - freeEnd.z) < 3.0) {
+            const dx = parentPts[s + 1].x - parentPts[s].x, dz = parentPts[s + 1].z - parentPts[s].z;
+            const len2 = dx * dx + dz * dz || 1;
+            const dot = (ix.x - parentPts[s].x) * dx + (ix.z - parentPts[s].z) * dz;
+            if (dot >= -0.05 * len2 && dot <= 1.05 * len2) return ix;
+          }
+        }
+        return freeEnd;
+      };
+      if (p0Parent) np0 = snapToParent(np1, np0, p0Parent);
+      if (p1Parent) np1 = snapToParent(np0, np1, p1Parent);
+
+      const streetDrift = Math.max(Math.hypot(np0.x - a0.x, np0.z - a0.z), Math.hypot(np1.x - b0.x, np1.z - b0.z));
+      const newPuntos = [toSphere(np0.x, np0.z, alt), toSphere(np1.x, np1.z, alt)];
+      const newSides = _streetSidesGround(newPuntos, item.anchoAngular || 1.0, alt);
+      const curDx = np1.x - np0.x, curDz = np1.z - np0.z, curLen = Math.hypot(curDx, curDz) || 1;
+      const cux = curDx / curLen, cuz = curDz / curLen, cnx = -cuz, cnz = cux;
+
+      // Verificar si alguna esquina del corredor difiere > 3cm respecto a la nueva acera
+      const pendingSync = new Map();
+      for (let pi = 0; pi < workPolys.length; pi++) {
+        const g = workPolys[pi].pts;
+        const n = g.length;
+        for (let vi = 0; vi < n; vi++) {
+          const p = g[vi];
+          if (_isNearRoundabout(p.x, p.z, retList, 4.2)) continue;
+          const s = (p.x - np0.x) * cux + (p.z - np0.z) * cuz;
+          const perp = (p.x - np0.x) * cnx + (p.z - np0.z) * cnz;
+          if (s < -1.2 || s > curLen + 1.2 || Math.abs(perp) > 1.8) continue;
+          const targetSide = perp >= 0 ? newSides.left : newSides.right;
+
+          let target = null;
+          for (let oi = 0; oi < calles.length; oi++) {
+            if (calles[oi].id === item.id) continue;
+            const curbs = otherCurbMap.get(calles[oi].id) || [];
+            for (let ci2 = 0; ci2 < curbs.length; ci2++) {
+              const ocb = curbs[ci2];
+              for (let seg = 0; seg < ocb.length - 1; seg++) {
+                const pr = _projSeg(p, ocb[seg], ocb[seg + 1]);
+                const tc = Math.max(0, Math.min(1, pr.t));
+                const d = Math.hypot(p.x - (ocb[seg].x + tc * (ocb[seg + 1].x - ocb[seg].x)), p.z - (ocb[seg].z + tc * (ocb[seg + 1].z - ocb[seg].z)));
+                if (d < 1.2) {
+                  const ix = _intersectLines2D(targetSide[0], targetSide[1], ocb[seg], ocb[seg + 1]);
+                  if (ix && Math.hypot(ix.x - p.x, ix.z - p.z) < 1.5) { target = ix; break; }
+                }
+              }
+              if (target) break;
+            }
+            if (target) break;
+          }
+          if (!target) {
+            const prev = g[(vi - 1 + n) % n];
+            const next = g[(vi + 1) % n];
+            const prevPerp = (prev.x - np0.x) * cnx + (prev.z - np0.z) * cnz;
+            const nextPerp = (next.x - np0.x) * cnx + (next.z - np0.z) * cnz;
+            const dpPrev = Math.abs(prevPerp - perp), dpNext = Math.abs(nextPerp - perp);
+            const divOther = dpPrev > dpNext ? prev : next;
+            if (Math.max(dpPrev, dpNext) > 2.0 && Math.hypot(divOther.x - p.x, divOther.z - p.z) > 1.0) {
+              const ix = _intersectLines2D(divOther, p, targetSide[0], targetSide[1]);
+              if (ix && Math.hypot(ix.x - p.x, ix.z - p.z) < 1.35) target = ix;
+            }
+          }
+          if (!target) {
+            const pr2 = _projSeg(p, targetSide[0], targetSide[1]);
+            const fallback = { x: pr2.x, z: pr2.z };
+            if (Math.hypot(fallback.x - p.x, fallback.z - p.z) < 1.35) target = fallback;
+          }
+          if (target && Math.hypot(target.x - p.x, target.z - p.z) > 0.03) {
+            pendingSync.set(_ptKey(p), target);
+          }
+        }
+      }
+
+      if (streetDrift > 0.05 || pendingSync.size > 0) {
+        corridorsCentered++;
+        if (!dryRun) {
+          if (streetDrift > 0.01) {
+            item.puntos = newPuntos;
+            item._streetPolygon = _createStreetPolygon(item.puntos, item.anchoAngular || 1.0);
+            item._streetPolyDirty = false;
+            const sc = _computeCentroidSphere(item.puntos, alt);
+            if (sc) item._pinCentroid = sc;
+            otherCurbMap.set(item.id, [newSides.left, newSides.right]);
+          }
+          workPolys.forEach(function (poly, pi) {
+            poly.pts.forEach(function (p, idx) {
+              const t = pendingSync.get(_ptKey(p));
+              if (t) {
+                poly.pts[idx] = { x: t.x, z: t.z };
+                adjustedSet.add(pi);
+              }
+            });
+          });
+        }
+      }
+    }
+
+    return { corridorsCentered: corridorsCentered, corridorLotsAdjusted: adjustedSet.size };
   }
 
   function _streetSidesGround(puntos, alphaDeg, alt) {
@@ -1146,9 +1414,13 @@
     }
     const alt = (opts && opts.altitudeM) || DEFAULT_ALT;
     const stepM = (opts && opts.curvedStepM) || 2.0;
-    const maxCornerDistM = (opts && opts.curvedMaxCornerDistM) || 0.34;
-    const maxIntDistM = (opts && opts.curvedMaxIntDistM) || 0.72;
+    const baseMaxCornerDistM = opts && opts.curvedMaxCornerDistM;
+    const maxIntDistM = (opts && opts.curvedMaxIntDistM) || 0.85;
     const retList = retornos || [];
+    const cornerMaxAt = function (pt) {
+      if (baseMaxCornerDistM != null) return baseMaxCornerDistM;
+      return retList.length ? 0.34 : 0.56;
+    };
 
     const allStreetCurbs = [];
     const curvedCurbs = [];
@@ -1284,8 +1556,8 @@
 
           const shI = isSharedVert(kp) || crossroadsAnchors.has(kp);
           const shJ = isSharedVert(kq) || crossroadsAnchors.has(kq);
-          const maxDI = shI ? maxCornerDistM : maxIntDistM;
-          const maxDJ = shJ ? maxCornerDistM : maxIntDistM;
+          const maxDI = shI ? cornerMaxAt(poly.pts[i]) : maxIntDistM;
+          const maxDJ = shJ ? cornerMaxAt(poly.pts[j]) : maxIntDistM;
           if (projs[i].d > maxDI || projs[j].d > maxDJ) continue;
 
           const mid = { x: 0.5 * (poly.pts[i].x + poly.pts[j].x), z: 0.5 * (poly.pts[i].z + poly.pts[j].z) };
@@ -1334,8 +1606,8 @@
           const kS = _ptKey(pStart), kE = _ptKey(pEnd);
           const nearRetS = !!_isNearRoundabout(pStart.x, pStart.z, retList, 4.2);
           const nearRetE = !!_isNearRoundabout(pEnd.x, pEnd.z, retList, 4.2);
-          if (prStart.d > maxCornerDistM && !crossroadsAnchors.has(kS)) continue;
-          if (prEnd.d > maxCornerDistM && !crossroadsAnchors.has(kE)) continue;
+          if (prStart.d > cornerMaxAt(pStart) && !crossroadsAnchors.has(kS)) continue;
+          if (prEnd.d > cornerMaxAt(pEnd) && !crossroadsAnchors.has(kE)) continue;
 
           const isCrossS = crossroadsAnchors.has(kS) || nearRetS;
           const isCrossE = crossroadsAnchors.has(kE) || nearRetE;
@@ -1406,9 +1678,32 @@
             if (Math.hypot(first.x - last.x, first.z - last.z) < 0.01) rebuilt.pop();
           }
           if (rebuilt.length >= 3) {
+            const curPts = poly.pts;
             const basePts = poly.origPts || poly.pts;
-            const aOld = _area2D(basePts), aNew = _area2D(rebuilt);
-            if (Math.abs(aNew - aOld) / (aOld || 1) * 100 <= 3.0) {
+            const aCur = _area2D(curPts), aOld = _area2D(basePts), aNew = _area2D(rebuilt);
+            const deltaPct = Math.abs(aNew - aCur) / (aCur || 1) * 100;
+            const totalPct = Math.abs(aNew - aOld) / (aOld || 1) * 100;
+            const neighborOverLimit = function (vKey, newPt) {
+              const owners = sharedVerts.get(vKey);
+              if (!owners || owners.size <= 1) return false;
+              let bad = false;
+              owners.forEach(function (opi) {
+                if (opi === pi || bad) return;
+                const op = workPolys[opi];
+                const oa0 = _area2D(op.pts);
+                const moved = op.pts.map(function (pt) { return _ptKey(pt) === vKey ? newPt : pt; });
+                const oa1 = _area2D(moved);
+                if (Math.abs(oa1 - oa0) / (oa0 || 1) * 100 > 3.0) bad = true;
+              });
+              return bad;
+            };
+            let okNeigh = true;
+            for (let si = 0; si < replaceSegments.length && okNeigh; si++) {
+              const seg = replaceSegments[si];
+              if (!seg.isCrossS && seg.dS > 0.002 && neighborOverLimit(seg.kS, seg.newStart)) okNeigh = false;
+              if (!seg.isCrossE && seg.dE > 0.002 && neighborOverLimit(seg.kE, seg.newEnd)) okNeigh = false;
+            }
+            if (deltaPct <= 3.0 && totalPct <= 5.5 && okNeigh) {
               for (let si = 0; si < replaceSegments.length; si++) {
                 const seg = replaceSegments[si];
                 if (!seg.isCrossS && seg.dS > 0.002) cornerSync.set(seg.kS, seg.newStart);
@@ -1478,10 +1773,11 @@
           pts: g
         };
       });
+      const scRes = _harmonizeStraightCorridors(polys, calles, retornos, false, opts);
       const cf = _harmonizeCurvedFrontages(polys, calles, retornos, false, opts);
       curvedFrontagesFixed = cf.runsUpdated;
-      curvedLotsAdjusted = cf.lotsAdjusted;
-      if (cf.runsUpdated > 0 || cf.crossroadsSnapped > 0) {
+      curvedLotsAdjusted = cf.lotsAdjusted + (scRes.corridorLotsAdjusted || 0);
+      if (cf.runsUpdated > 0 || cf.crossroadsSnapped > 0 || scRes.corridorLotsAdjusted > 0) {
         _weldAll(polys, 0.04, retornos);
         for (let pi = 0; pi < polys.length; pi++) {
           const poly = polys[pi];
@@ -1608,6 +1904,7 @@
     const straightChains = _findStraightChains(polys, opts.chainMaxDevM, true, retornos, curvedCurbsForAnalyze);
     const roundStats = _harmonizeRoundabouts(polys, retornos, true, opts.altitudeM);
     const streetTopo = _analyzeStreetTopology(calles, retornos, opts.altitudeM);
+    const corridorStats = _harmonizeStraightCorridors(polys, calles, retornos, true, opts);
     const curvedStats = _harmonizeCurvedFrontages(polys, calles, retornos, true, opts);
 
     let curvedStreets = 0;
@@ -1630,11 +1927,11 @@
         message: retornos.length + ' mini-rotonda(s) conectadas a ' + roundStats.connectedLots.length + ' lote(s) (' + roundStats.connectedLots.slice(0, 8).join(', ') + (roundStats.connectedLots.length > 8 ? '…' : '') + '). Los arcos se ajustan al radio exacto sin desconectar bordes compartidos y se recorta el punteado central dentro del círculo.'
       });
     }
-    if (shortSteps > 0 || straightChains > 0 || curvedStats.runsUpdated > 0) {
+    if (shortSteps > 0 || straightChains > 0 || curvedStats.runsUpdated > 0 || corridorStats.corridorsCentered > 0) {
       warnings.push({
         level: 'info',
         code: 'frontage-steps',
-        message: (shortSteps + straightChains) + ' tramo(s) rectos y ' + curvedStats.runsUpdated + ' borde(s) curvos de lotes listos para ceñirse con suavidad.'
+        message: (shortSteps + straightChains) + ' tramo(s) rectos, ' + curvedStats.runsUpdated + ' borde(s) curvos y ' + corridorStats.corridorsCentered + ' corredor(es) viales listos para armonizarse.'
       });
     }
 
@@ -1649,6 +1946,7 @@
       curvedStreets: curvedStreets,
       curvedFrontagesPending: curvedStats.runsUpdated,
       curvedLotsPending: curvedStats.lotsAdjusted,
+      corridorsPending: corridorStats.corridorsCentered,
       frontageSteps: shortSteps + straightChains,
       roundaboutCount: retornos.length,
       roundaboutWobblyArcs: roundStats.wobblyArcs,
@@ -1772,14 +2070,17 @@
 
     let curvedFrontagesFixed = 0;
     let curvedLotsAdjusted = 0;
+    let corridorsCentered = 0;
     if (opts.fitCurvedFrontages !== false && (opts.alignFrontages || opts.smoothStreets)) {
       const callesPost = cloned.filter(function (l) {
         return l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2') && Array.isArray(l.puntos) && l.puntos.length >= 2;
       });
+      const sc = _harmonizeStraightCorridors(polys, callesPost, retornos, false, opts);
+      corridorsCentered = sc.corridorsCentered;
       const cf = _harmonizeCurvedFrontages(polys, callesPost, retornos, false, opts);
       curvedFrontagesFixed = cf.runsUpdated;
-      curvedLotsAdjusted = cf.lotsAdjusted;
-      if (opts.weldCorners && (cf.runsUpdated > 0 || cf.crossroadsSnapped > 0)) {
+      curvedLotsAdjusted = cf.lotsAdjusted + (sc.corridorLotsAdjusted || 0);
+      if (opts.weldCorners && (cf.runsUpdated > 0 || cf.crossroadsSnapped > 0 || sc.corridorLotsAdjusted > 0)) {
         _weldAll(polys, 0.04, retornos);
       }
     }
