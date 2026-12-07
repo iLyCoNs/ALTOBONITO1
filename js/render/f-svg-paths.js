@@ -658,7 +658,120 @@
     _chainedShared = _chainBorderEdges(sharedList, true);
     _chainedDivisionShared = _chainBorderEdges(divisionList, true);
 
+    _rebuildStreetCenterClips(lines);
     _edgeCacheVersion = window.DOMCache ? window.DOMCache.version : 0;
+  }
+
+  function _rebuildStreetCenterClips(lines) {
+    const math = window.FerrariMathScale;
+    const toG = (math && math.pitchYawToGround)
+      ? function (p) { return math.pitchYawToGround(p[0], p[1], 120); }
+      : null;
+    const toS = (math && math.groundToPitchYaw)
+      ? function (x, z) { const s = math.groundToPitchYaw(x, z, 120); return [s.pitch, s.yaw]; }
+      : null;
+    if (!toG || !toS || !Array.isArray(lines)) return;
+
+    const retornos = [];
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || l.tipo !== 'calle-retorno' || !Array.isArray(l.puntos) || l.puntos.length < 6) continue;
+      let cx = 0, cz = 0;
+      const g = [];
+      for (let k = 0; k < l.puntos.length; k++) {
+        const gp = toG(l.puntos[k]);
+        g.push(gp);
+        cx += gp.x;
+        cz += gp.z;
+      }
+      cx /= g.length;
+      cz /= g.length;
+      let sumR = 0;
+      for (let k = 0; k < g.length; k++) sumR += Math.hypot(g[k].x - cx, g[k].z - cz);
+      const rClip = (sumR / g.length) * 0.94;
+      if (rClip >= 1.2 && rClip <= 30) retornos.push({ cx: cx, cz: cz, r2: rClip * rClip });
+    }
+
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || (l.tipo !== 'calle' && l.tipo !== 'calle-curva-arq2')) continue;
+      if (!retornos.length || !Array.isArray(l.puntos) || l.puntos.length < 2) {
+        l._clippedCenterRuns = null;
+        continue;
+      }
+
+      const runs = [];
+      let curRun = null;
+
+      for (let s = 0; s < l.puntos.length - 1; s++) {
+        const pA = l.puntos[s];
+        const pB = l.puntos[s + 1];
+        const gA = toG(pA);
+        const gB = toG(pB);
+        const dx = gB.x - gA.x;
+        const dz = gB.z - gA.z;
+        const a = dx * dx + dz * dz;
+        if (a < 1e-9) continue;
+
+        const inside = [];
+        for (let ri = 0; ri < retornos.length; ri++) {
+          const ret = retornos[ri];
+          const fx = gA.x - ret.cx;
+          const fz = gA.z - ret.cz;
+          const b = 2 * (fx * dx + fz * dz);
+          const c = fx * fx + fz * fz - ret.r2;
+          const disc = b * b - 4 * a * c;
+          if (disc <= 0) continue;
+          const sq = Math.sqrt(disc);
+          const t1 = Math.max(0, Math.min(1, (-b - sq) / (2 * a)));
+          const t2 = Math.max(0, Math.min(1, (-b + sq) / (2 * a)));
+          if (t2 - t1 > 0.002) inside.push([t1, t2]);
+        }
+
+        if (!inside.length) {
+          if (!curRun) curRun = [pA];
+          curRun.push(pB);
+          continue;
+        }
+
+        inside.sort(function (u, v) { return u[0] - v[0]; });
+        const merged = [];
+        for (let k = 0; k < inside.length; k++) {
+          const iv = inside[k];
+          if (!merged.length || iv[0] > merged[merged.length - 1][1] + 0.002) {
+            merged.push([iv[0], iv[1]]);
+          } else {
+            merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], iv[1]);
+          }
+        }
+
+        let cursor = 0;
+        for (let k = 0; k < merged.length; k++) {
+          const iv = merged[k];
+          if (iv[0] - cursor > 0.004) {
+            const ptStart = cursor === 0 ? pA : toS(gA.x + dx * cursor, gA.z + dz * cursor);
+            const ptEnd = toS(gA.x + dx * iv[0], gA.z + dz * iv[0]);
+            if (cursor === 0 && curRun) {
+              curRun.push(ptEnd);
+            } else {
+              if (curRun && curRun.length >= 2) runs.push(curRun);
+              curRun = [ptStart, ptEnd];
+            }
+          }
+          if (curRun && curRun.length >= 2) runs.push(curRun);
+          curRun = null;
+          cursor = Math.max(cursor, iv[1]);
+        }
+
+        if (1 - cursor > 0.004) {
+          const ptTail = toS(gA.x + dx * cursor, gA.z + dz * cursor);
+          curRun = [ptTail, pB];
+        }
+      }
+
+      if (curRun && curRun.length >= 2) runs.push(curRun);
+      l._clippedCenterRuns = runs;
+    }
   }
 
   function _appendPolylineParts(chainList, proj, outParts) {
@@ -1066,6 +1179,10 @@
     // Asfalto unificado: un solo path con subpaths → un cuerpo sin huecos en cruces
     _unionParts.length = 0;
 
+    if ((window.DOMCache ? window.DOMCache.version : 0) !== _edgeCacheVersion) {
+      _rebuildEdgeCache();
+    }
+
     const D_EMPTY = 'M -9999 -9999';
 
     for (const line of lines) {
@@ -1219,8 +1336,18 @@
           path.setAttribute('d', D_EMPTY);
         }
 
-        const dCenter = _buildPathD(line.puntos, proj, false, _segScratch);
-        const cSegCnt = _segScratch.seg;
+        let dCenter = '';
+        let cSegCnt = 0;
+        const centerRuns = Array.isArray(line._clippedCenterRuns)
+          ? line._clippedCenterRuns
+          : [line.puntos];
+        for (let ri = 0; ri < centerRuns.length; ri++) {
+          const runD = _buildPathD(centerRuns[ri], proj, false, _segScratch);
+          if (_segScratch.seg >= 2) {
+            dCenter = dCenter ? (dCenter + ' ' + runD) : runD;
+            cSegCnt += _segScratch.seg;
+          }
+        }
 
         if (polySegCnt >= 4) {
           // Polígono 3D completo → añadir al cuerpo unificado

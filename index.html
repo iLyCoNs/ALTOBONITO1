@@ -21,14 +21,14 @@
   <link rel="stylesheet" href="css/f-calendar.css?v=6">
   <link rel="stylesheet" href="css/f-draggable.css?v=2">
   <!-- Configuración predeterminada (API keys obfuscadas) — en el repositorio -->
-  <script src="config.js?v=16"></script>
+  <script src="config.js?v=18"></script>
   <!-- Configuración local (API keys de desarrollo) — gitignoreado -->
   <script src="config.local.js" onerror="window.KPK_CONFIG=window.KPK_CONFIG||null"></script>
   <script>
     (function() {
       var cfg = window.KPK_CONFIG;
       if (!cfg) return;
-      var currentVer = String(cfg.configVersion || '16');
+      var currentVer = String(cfg.configVersion || '18');
       var prevVer = localStorage.getItem('kpk_config_version');
       if (prevVer !== currentVer) {
         try {
@@ -306,6 +306,20 @@
         <span id="calle-width-value">18px</span>
       </div>
       <input type="range" id="calle-width-slider" min="8" max="60" step="1" value="18" aria-label="Ancho de calle en píxeles">
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--f-border);display:flex;flex-direction:column;gap:6px">
+        <label class="division-close-toggle">
+          <input type="checkbox" id="calle-auto-smooth" checked>
+          <span>Curva suave automática G2</span>
+        </label>
+        <div class="kpk-width-panel-header" style="margin-top:2px">
+          <span>Suavidad G2 (desvío máx.)</span>
+          <span id="calle-smooth-dev-val">0.85 m</span>
+        </div>
+        <input type="range" id="calle-smooth-dev" min="0.30" max="1.80" step="0.05" value="0.85" aria-label="Suavidad de curva vial">
+        <button type="button" id="btn-calle-harmonize-curves" class="kpk-action-btn kpk-btn-primary" style="width:100%;padding:7px 8px;font-size:11px" title="Armonizar calles curvas existentes con spline G2 sin romper empalmes ni rotondas">
+          <span>✨ Armonizar calles curvas (G2)</span>
+        </button>
+      </div>
     </div>
 
     <div id="retorno-size-panel" class="kpk-width-panel" style="display:none" aria-label="Diámetro de cabeza de retorno">
@@ -419,9 +433,13 @@
     <div class="kpk-section-label">GEOMETRÍA CAD</div>
 
     <div class="kpk-actions-row">
-      <button id="action-harmonize" class="kpk-action-btn kpk-btn-primary" title="Enderezar líneas, soldar esquinas y suavizar curvas" aria-label="Armonizar líneas CAD">
+      <button id="action-harmonize" class="kpk-action-btn kpk-btn-primary" title="Enderezar líneas, soldar esquinas, rotondas y calles curvas" aria-label="Armonizar líneas CAD">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,18 10,6 15,15 20,6"/><circle cx="4" cy="18" r="1.5"/><circle cx="20" cy="6" r="1.5"/></svg>
         <span>Armonizar</span>
+      </button>
+      <button id="action-harmonize-streets" class="kpk-action-btn" title="Suavizar únicamente calles curvas con spline G2 manteniendo empalmes" aria-label="Armonizar curvas viales G2">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19c2-7 6-7 8-7s6 0 8-7"/></svg>
+        <span>Curvas G2</span>
       </button>
       <button id="action-harmonize-undo" class="kpk-action-btn" title="Deshacer última armonización" aria-label="Deshacer armonización" disabled style="opacity:0.45;cursor:not-allowed">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9,14 4,9 9,4"/><path d="M20,20v-7a4,4 0 0 0 -4,-4H4"/></svg>
@@ -640,7 +658,7 @@
 
   <!-- Ferrari Core: State → DOMCache → Camera → RAF → Init -->
   <script src="js/core/f-math-scale.js?v=12"></script>
-  <script src="js/core/f-harmonize.js?v=1"></script>
+  <script src="js/core/f-harmonize.js?v=4"></script>
   <script src="js/core/f-state.js?v=12"></script>
   <script src="js/tools/f-amenities-catalog.js?v=1"></script>
   <script src="js/core/f-geo.js?v=24"></script>
@@ -652,14 +670,14 @@
 
   <!-- Ferrari Render: sync → paths → overlay -->
   <script src="js/render/f-svg-sync.js?v=16"></script>
-  <script src="js/render/f-svg-paths.js?v=39"></script>
+  <script src="js/render/f-svg-paths.js?v=40"></script>
   <script src="js/render/f-smart-pins.js?v=3"></script>
-  <script src="js/render/f-overlay.js?v=13"></script>
+  <script src="js/render/f-overlay.js?v=14"></script>
   <script src="js/render/f-geo-pins.js?v=32"></script>
 
   <!-- Ferrari UI -->
   <script src="js/ui/f-draggable.js?v=1"></script>
-  <script src="js/ui/f-panel.js?v=24"></script>
+  <script src="js/ui/f-panel.js?v=27"></script>
   <script src="js/ui/f-hud.js?v=20"></script>
   <script src="js/tools/f-street-network.js?v=16"></script>
   <script src="js/ui/f-persist.js?v=20"></script>
@@ -673,7 +691,7 @@
 
   <!-- Ferrari Tools -->
   <script src="js/tools/f-draw-lote.js?v=18"></script>
-  <script src="js/tools/f-draw-calle.js?v=17"></script>
+  <script src="js/tools/f-draw-calle.js?v=18"></script>
   <script src="js/tools/f-draw-retorno.js?v=3"></script>
   <script src="js/tools/f-draw-division.js?v=4"></script>
   <script src="js/tools/f-draw-hilera.js?v=12"></script>

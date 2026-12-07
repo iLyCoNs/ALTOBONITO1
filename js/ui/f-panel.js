@@ -191,6 +191,7 @@
     const btnCancel    = document.getElementById('action-cancel');
     const btnClearAll      = document.getElementById('action-clear-all');
     const btnHarmonize     = document.getElementById('action-harmonize');
+    const btnHarmonizeStreets = document.getElementById('action-harmonize-streets');
     const btnHarmonizeUndo = document.getElementById('action-harmonize-undo');
     let _harmonizeUndoSnapshot = null;
 
@@ -243,7 +244,7 @@
         const cur = window.allDrawnLines || [];
         for (let i = 0; i < cur.length; i++) {
           const item = cur[i];
-          if (item && (item.tipo === 'calle' || item.tipo === 'calle-curva-arq2')) {
+          if (item && (item.tipo === 'calle' || item.tipo === 'calle-curva-arq2') && !item.redId) {
             window.FerrariStreetNetwork.integrateStreet(item.id);
           }
         }
@@ -256,26 +257,80 @@
       try { document.dispatchEvent(new CustomEvent('ferrari:lotes-changed')); } catch (err) {}
     }
 
-    btnHarmonize && btnHarmonize.addEventListener('click', function() {
+    function _runHarmonizeAction(mode, customStreetDevM) {
       if (!window.FerrariHarmonize || !window.FerrariState) return;
       const current = window.allDrawnLines || [];
       if (!current.length) {
-        window.FerrariUI && window.FerrariUI.showToast('No hay polígonos para armonizar.', 'info');
+        window.FerrariUI && window.FerrariUI.showToast('No hay polígonos o calles para armonizar.', 'info');
         return;
       }
+      const diag = window.FerrariHarmonize.analyze(current);
+      if (diag && Array.isArray(diag.warnings) && diag.warnings.length > 0) {
+        const relevantes = mode === 'streets'
+          ? diag.warnings.filter(function (w) { return w.code === 'street-intersections' || w.code === 'roundabouts'; })
+          : diag.warnings;
+        if (relevantes.length) {
+          const msgList = relevantes.map(function (w) { return '• ' + w.message; }).join('\n');
+          const label = mode === 'streets'
+            ? 'armonización G2 de calles curvas'
+            : 'armonización CAD completa';
+          const ok = window.confirm(
+            'Aviso de topología vial / rotondas:\n\n' + msgList +
+            '\n\n¿Ejecutar ' + label + '?\n(Podrás revertir al instante con "Revertir".)'
+          );
+          if (!ok) return;
+        }
+      }
       _harmonizeUndoSnapshot = JSON.parse(JSON.stringify(current));
-      const res = window.FerrariHarmonize.harmonize(current);
-      _applyHarmonizeLines(res.lines);
+      const streetMaxDevM = customStreetDevM != null ? customStreetDevM : 0.85;
+      const forceStreetPass = customStreetDevM != null && Math.abs(customStreetDevM - 0.85) > 0.04;
+      let msg;
+      if (mode === 'streets' && window.FerrariHarmonize.harmonizeStreetsOnly) {
+        const res = window.FerrariHarmonize.harmonizeStreetsOnly(current, {
+          streetMaxDevM: streetMaxDevM,
+          fitCurvedFrontages: true,
+          forceStreetPass: forceStreetPass
+        });
+        _applyHarmonizeLines(res.lines);
+        const st = res.stats || {};
+        msg = 'Curvas G2 armonizadas: ' + (st.streetsSmoothed || 0) + ' calles (quiebres '
+          + (st.kinksBefore || 0) + ' → ' + (st.kinksAfter || 0) + '), '
+          + (st.curvedFrontagesFixed || 0) + ' bordes curvos de lotes';
+      } else {
+        const res = window.FerrariHarmonize.harmonize(current, {
+          streetMaxDevM: streetMaxDevM,
+          fitCurvedFrontages: true
+        });
+        _applyHarmonizeLines(res.lines);
+        const st = res.stats || {};
+        msg = 'CAD armonizado: ' + (st.chainsStraightened || 0) + ' frentes rectos, '
+          + (st.curvedFrontagesFixed || 0) + ' bordes curvos, '
+          + (st.roundaboutArcsFixed || 0) + ' arcos de rotonda, '
+          + (st.streetsSmoothed || 0) + ' calles';
+      }
       if (btnHarmonizeUndo) {
         btnHarmonizeUndo.disabled = false;
         btnHarmonizeUndo.style.opacity = '';
         btnHarmonizeUndo.style.cursor = '';
       }
-      const st = res.stats || {};
-      const msg = 'CAD armonizado: ' + (st.chainsStraightened || 0) + ' tramos, '
-        + (st.weldedClusters || 0) + ' esquinas, ' + (st.streetsSmoothed || 0) + ' calles';
       window.FerrariUI && window.FerrariUI.showToast(msg, 'success');
+    }
+
+    btnHarmonize && btnHarmonize.addEventListener('click', function() {
+      _runHarmonizeAction('all');
     }, false);
+
+    btnHarmonizeStreets && btnHarmonizeStreets.addEventListener('click', function() {
+      const devEl = document.getElementById('calle-smooth-dev');
+      const maxDevM = devEl ? (parseFloat(devEl.value) || 0.85) : 0.85;
+      _runHarmonizeAction('streets', maxDevM);
+    }, false);
+
+    if (window.FerrariPanel) {
+      window.FerrariPanel.runCurveHarmonize = function(maxDevM) {
+        _runHarmonizeAction('streets', maxDevM);
+      };
+    }
 
     btnHarmonizeUndo && btnHarmonizeUndo.addEventListener('click', function() {
       if (!_harmonizeUndoSnapshot || !window.FerrariState) return;
@@ -493,7 +548,21 @@
   }
 
   // ─── API PÚBLICA ─────────────────────────────────────────────────
-  window.FerrariPanel = { togglePanel, openPanel, closePanel, isOpen, isToolMode };
+  window.FerrariPanel = {
+    togglePanel,
+    openPanel,
+    closePanel,
+    isOpen,
+    isToolMode,
+    runCurveHarmonize: function (maxDevM) {
+      const btn = document.getElementById('action-harmonize-streets');
+      if (maxDevM != null) {
+        const sl = document.getElementById('calle-smooth-dev');
+        if (sl) sl.value = String(maxDevM);
+      }
+      if (btn) btn.click();
+    }
+  };
 
   console.log('[Ferrari/Panel] ✓ Módulo cargado');
 

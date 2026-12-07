@@ -289,8 +289,15 @@
       }
 
       if (isCalle && window.FerrariSVGPaths && window.FerrariSVGPaths.calculateStreetPolygon) {
-        // Modo Calle: Dibujar polígono 3D con cache
-        const pts = [..._activePoints, [curPitch, curYaw]];
+        // Modo Calle: Dibujar polígono 3D con cache (con curva suave G2 en tiempo real si activa)
+        let pts = [..._activePoints, [curPitch, curYaw]];
+        const smoothToggle = document.getElementById('calle-auto-smooth');
+        const wantSmooth = (currentTool === 'calle-curva-arq2') && (!smoothToggle || smoothToggle.checked);
+        const smoothSlider = document.getElementById('calle-smooth-dev');
+        const smoothDev = smoothSlider ? (parseFloat(smoothSlider.value) || 0.85) : 0.85;
+        if (wantSmooth && pts.length >= 3 && window.FerrariHarmonize && window.FerrariHarmonize.smoothStreetPoints) {
+          pts = window.FerrariHarmonize.smoothStreetPoints(pts, { maxDevM: smoothDev, cycles: 10, altitudeM: 120 });
+        }
         const slider = document.getElementById('calle-width-slider');
         const widthPx = slider ? parseInt(slider.value) : 18;
         
@@ -299,7 +306,7 @@
         const fov = viewer ? viewer.getHfov() : 100;
         const widthDeg = (widthPx / window.innerWidth) * fov;
 
-        const polyKey = pts.map(p => p[0].toFixed(2)+','+p[1].toFixed(2)).join('|') + '|' + widthDeg.toFixed(2);
+        const polyKey = pts.map(p => p[0].toFixed(2)+','+p[1].toFixed(2)).join('|') + '|' + widthDeg.toFixed(2) + '|' + (wantSmooth ? smoothDev.toFixed(2) : 'raw');
         if (polyKey !== _prevPolyKey) {
           _prevPolyKey = polyKey;
           _cachedPoly = window.FerrariSVGPaths.calculateStreetPolygon(pts, widthDeg);

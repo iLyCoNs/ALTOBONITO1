@@ -1075,11 +1075,25 @@
       min-width: 54px; text-align: right; font-size: 12px; font-weight: 700;
       color: #7dd3fc; font-variant-numeric: tabular-nums;
     }
+    .geo-warnings {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .geo-warn-item {
+      display: flex; align-items: flex-start; gap: 9px; padding: 10px 13px;
+      border-radius: 11px; font-size: 12px; line-height: 1.45;
+      border: 1px solid rgba(251, 191, 36, 0.34); background: rgba(245, 158, 11, 0.10);
+      color: #fde68a;
+    }
+    .geo-warn-item.is-info {
+      border-color: rgba(56, 189, 248, 0.30); background: rgba(14, 165, 233, 0.09);
+      color: #bae6fd;
+    }
+    .geo-warn-ico { flex-shrink: 0; font-size: 14px; line-height: 1.3; }
   </style>
   <!-- Configuración predeterminada y local -->
     <script src="config.js?v=16"></script>
   <script src="js/core/f-math-scale.js?v=12"></script>
-  <script src="js/core/f-harmonize.js?v=1"></script>
+  <script src="js/core/f-harmonize.js?v=4"></script>
   <script src="config.local.js" onerror="window.KPK_CONFIG=window.KPK_CONFIG||null"></script>
 </head>
 <body>
@@ -1526,9 +1540,11 @@
           <div class="geo-stat"><strong id="geo-st-dups">0</strong><span>Duplicados / picos (&lt;0.3m)</span></div>
           <div class="geo-stat"><strong id="geo-st-unwelded">0</strong><span>Esquinas separadas</span></div>
           <div class="geo-stat"><strong id="geo-st-tjunc">0</strong><span>Empalmes en T pendientes</span></div>
-          <div class="geo-stat"><strong id="geo-st-chains">0</strong><span>Tramos curvos / torcidos</span></div>
-          <div class="geo-stat"><strong id="geo-st-streets">0</strong><span>Calles curvables</span></div>
+          <div class="geo-stat"><strong id="geo-st-chains">0</strong><span>Frentes / escalones calle</span></div>
+          <div class="geo-stat"><strong id="geo-st-streets">0</strong><span>Rotondas / curvas viales</span></div>
         </div>
+
+        <div class="geo-warnings" id="geo-warnings-box" hidden></div>
 
         <div class="geo-blueprint-wrap">
           <div class="geo-blueprint-toolbar">
@@ -1573,14 +1589,57 @@
                 <span class="geo-slider-val" id="geo-opt-tjunc-val">0.85 m</span>
               </div>
             </div>
+            <div class="efield">
+              <label>Suavidad G2 en calles curvas (desvío máximo al trazo)</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-opt-street-dev" min="0.30" max="2.00" step="0.05" value="0.85" oninput="renderGeometryStudio()">
+                <span class="geo-slider-val" id="geo-opt-street-dev-val">0.85 m</span>
+              </div>
+            </div>
+            <div class="efield" style="justify-content:flex-end">
+              <label class="brand-toggle" for="geo-opt-frontages" style="margin:0;padding:8px 12px">
+                <div class="brand-toggle-text">
+                  <strong>Alinear frentes continuos</strong>
+                  Elimina escalones entre lotes de calle
+                </div>
+                <div class="brand-switch">
+                  <input type="checkbox" id="geo-opt-frontages" checked onchange="renderGeometryStudio()">
+                  <span></span>
+                </div>
+              </label>
+            </div>
+            <div class="efield" style="justify-content:flex-end">
+              <label class="brand-toggle" for="geo-opt-rotundas" style="margin:0;padding:8px 12px">
+                <div class="brand-toggle-text">
+                  <strong>Armonizar rotondas y arcos</strong>
+                  Curvas exactas al radio del círculo
+                </div>
+                <div class="brand-switch">
+                  <input type="checkbox" id="geo-opt-rotundas" checked onchange="renderGeometryStudio()">
+                  <span></span>
+                </div>
+              </label>
+            </div>
             <div class="efield" style="justify-content:flex-end">
               <label class="brand-toggle" for="geo-opt-smooth" style="margin:0;padding:8px 12px">
                 <div class="brand-toggle-text">
-                  <strong>Suavizar calles curvas</strong>
-                  Interpolación Catmull-Rom en arterias
+                  <strong>Suavizar ejes y curvas de calles</strong>
+                  Relajación de quiebres e intersecciones
                 </div>
                 <div class="brand-switch">
                   <input type="checkbox" id="geo-opt-smooth" checked onchange="renderGeometryStudio()">
+                  <span></span>
+                </div>
+              </label>
+            </div>
+            <div class="efield" style="justify-content:flex-end">
+              <label class="brand-toggle" for="geo-opt-curved-frontages" style="margin:0;padding:8px 12px">
+                <div class="brand-toggle-text">
+                  <strong>Ceñir bordes de lotes a curvas</strong>
+                  Ajusta contornos blancos a soleras curvas
+                </div>
+                <div class="brand-switch">
+                  <input type="checkbox" id="geo-opt-curved-frontages" checked onchange="renderGeometryStudio()">
                   <span></span>
                 </div>
               </label>
@@ -1589,6 +1648,9 @@
           <div class="geo-actions-bar" style="margin-top:14px">
             <button type="button" class="geo-btn-primary" id="btn-geo-harmonize" onclick="geoRunHarmonize()">
               <span>⚡ Armonizar geometría ahora</span>
+            </button>
+            <button type="button" class="geo-btn-sec" id="btn-geo-streets-only" onclick="geoRunStreetsOnly()" title="Suaviza únicamente calles curvas con spline G2 manteniendo empalmes y rotondas">
+              <span>🛣 Armonizar solo calles curvas (G2)</span>
             </button>
             <button type="button" class="geo-btn-sec" id="btn-geo-undo" onclick="geoUndoHarmonize()" disabled>
               <span>↩ Deshacer último cambio</span>
@@ -3506,20 +3568,30 @@ function _geoReadOpts() {
   const sEl = document.getElementById('geo-opt-straighten');
   const wEl = document.getElementById('geo-opt-weld');
   const tEl = document.getElementById('geo-opt-tjunc');
+  const sdEl = document.getElementById('geo-opt-street-dev');
+  const fEl = document.getElementById('geo-opt-frontages');
+  const rEl = document.getElementById('geo-opt-rotundas');
   const smEl = document.getElementById('geo-opt-smooth');
-  const straightenMaxDevM = sEl ? parseFloat(sEl.value) : 0.75;
-  const weldRadiusM = wEl ? parseFloat(wEl.value) : 0.55;
-  const tJunctionTolM = tEl ? parseFloat(tEl.value) : 0.85;
+  const cfEl = document.getElementById('geo-opt-curved-frontages');
+  const chainMaxDevM = sEl ? parseFloat(sEl.value) : 0.75;
+  const weldTolM = wEl ? parseFloat(wEl.value) : 0.55;
+  const tTolM = tEl ? parseFloat(tEl.value) : 0.65;
+  const streetMaxDevM = sdEl ? parseFloat(sdEl.value) : 0.85;
+  const alignFrontages = fEl ? !!fEl.checked : true;
+  const harmonizeRoundabouts = rEl ? !!rEl.checked : true;
   const smoothStreets = smEl ? !!smEl.checked : true;
+  const fitCurvedFrontages = cfEl ? !!cfEl.checked : true;
 
   const sVal = document.getElementById('geo-opt-straighten-val');
   const wVal = document.getElementById('geo-opt-weld-val');
   const tVal = document.getElementById('geo-opt-tjunc-val');
-  if (sVal) sVal.textContent = straightenMaxDevM.toFixed(2) + ' m';
-  if (wVal) wVal.textContent = weldRadiusM.toFixed(2) + ' m';
-  if (tVal) tVal.textContent = tJunctionTolM.toFixed(2) + ' m';
+  const sdVal = document.getElementById('geo-opt-street-dev-val');
+  if (sVal) sVal.textContent = chainMaxDevM.toFixed(2) + ' m';
+  if (wVal) wVal.textContent = weldTolM.toFixed(2) + ' m';
+  if (tVal) tVal.textContent = tTolM.toFixed(2) + ' m';
+  if (sdVal) sdVal.textContent = streetMaxDevM.toFixed(2) + ' m';
 
-  return { straightenMaxDevM, weldRadiusM, tJunctionTolM, smoothStreets };
+  return { chainMaxDevM, weldTolM, tTolM, streetMaxDevM, straightenRows: alignFrontages, alignFrontages, harmonizeRoundabouts, smoothStreets, fitCurvedFrontages };
 }
 
 function setGeoPreviewMode(mode) {
@@ -3552,8 +3624,24 @@ function renderGeometryStudio() {
   _setGeoStat('geo-st-dups', diag.duplicateCount + diag.spikeCount, true);
   _setGeoStat('geo-st-unwelded', diag.unweldedCount, true);
   _setGeoStat('geo-st-tjunc', diag.tJunctionCount, true);
-  _setGeoStat('geo-st-chains', diag.straightChainCount, true);
-  _setGeoStat('geo-st-streets', diag.curvedStreets, false);
+  _setGeoStat('geo-st-chains', (diag.frontageSteps != null ? diag.frontageSteps : diag.straightChainCount) + (diag.curvedFrontagesPending || 0), true);
+  _setGeoStat('geo-st-streets', (diag.roundaboutWobblyArcs || 0) + (diag.streetKinks || 0), true);
+
+  const warnBox = document.getElementById('geo-warnings-box');
+  if (warnBox) {
+    const warns = Array.isArray(diag.warnings) ? diag.warnings : [];
+    if (!warns.length) {
+      warnBox.hidden = true;
+      warnBox.innerHTML = '';
+    } else {
+      warnBox.hidden = false;
+      warnBox.innerHTML = warns.map(w => {
+        const isInfo = w.level === 'info';
+        const esc = String(w.message || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        return `<div class="geo-warn-item ${isInfo ? 'is-info' : ''}"><span class="geo-warn-ico">${isInfo ? 'ℹ' : '⚠'}</span><span>${esc}</span></div>`;
+      }).join('');
+    }
+  }
 
   const undoBtn = document.getElementById('btn-geo-undo');
   if (undoBtn) undoBtn.disabled = !_lotesPreHarmonize;
@@ -3592,7 +3680,7 @@ function renderGeometryBlueprint() {
         .map(l => ({ id: l.id, titulo: l.titulo, pts: l.puntos.map(p => H.toGround(p)) }))
     : (sim ? sim.afterGround : []);
 
-  const streets = (afterLines || []).filter(l => l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2') && Array.isArray(l.puntos) && l.puntos.length >= 2);
+  const streets = (afterLines || []).filter(l => l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2' || l.tipo === 'calle-retorno') && Array.isArray(l.puntos) && l.puntos.length >= 2);
 
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   const pushG = (g) => {
@@ -3620,10 +3708,13 @@ function renderGeometryBlueprint() {
   const mapG = (g) => `${(g.x * sc + offX).toFixed(1)},${(g.z * sc + offY).toFixed(1)}`;
 
   let markup = '';
-  // Calles de contexto
+  // Calles y mini-rotondas de contexto
   for (let i = 0; i < streets.length; i++) {
     const st = streets[i];
-    if (Array.isArray(st._streetPolygon) && st._streetPolygon.length >= 3) {
+    if (st.tipo === 'calle-retorno') {
+      const ptsAttr = st.puntos.map(p => mapG(H.toGround(p))).join(' ');
+      markup += `<polygon points="${ptsAttr}" fill="rgba(165,168,178,0.28)" stroke="rgba(226,232,240,0.45)" stroke-width="1"/>`;
+    } else if (Array.isArray(st._streetPolygon) && st._streetPolygon.length >= 3) {
       const ptsAttr = st._streetPolygon.map(p => mapG(H.toGround(p))).join(' ');
       markup += `<polygon points="${ptsAttr}" fill="rgba(165,168,178,0.22)" stroke="rgba(226,232,240,0.28)" stroke-width="0.9"/>`;
     } else {
@@ -3650,6 +3741,23 @@ function renderGeometryBlueprint() {
     }
   }
 
+  // Ejes de calles curvas (Antes vs G2) para inspección visual rápida
+  const beforeStreets = (_lotesPreHarmonize || (cache && cache.beforeLines) || []).filter(l => l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2') && Array.isArray(l.puntos) && l.puntos.length >= 3);
+  if ((_geoPreviewMode === 'before' || _geoPreviewMode === 'compare') && beforeStreets.length) {
+    for (let i = 0; i < beforeStreets.length; i++) {
+      const ptsAttr = beforeStreets[i].puntos.map(p => mapG(H.toGround(p))).join(' ');
+      markup += `<polyline points="${ptsAttr}" fill="none" stroke="#f59e0b" stroke-opacity="0.75" stroke-width="1.3" stroke-dasharray="4 3"/>`;
+    }
+  }
+  if ((_geoPreviewMode === 'after' || _geoPreviewMode === 'compare') && streets.length) {
+    for (let i = 0; i < streets.length; i++) {
+      const st = streets[i];
+      if (st.tipo === 'calle-retorno' || st.puntos.length < 3) continue;
+      const ptsAttr = st.puntos.map(p => mapG(H.toGround(p))).join(' ');
+      markup += `<polyline points="${ptsAttr}" fill="none" stroke="#38bdf8" stroke-opacity="0.9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+  }
+
   svg.innerHTML = markup;
 
   if (banner) {
@@ -3662,13 +3770,24 @@ function renderGeometryBlueprint() {
       ? '<span style="color:#34d399;font-weight:700">✓ Armonizado en memoria (falta Guardar en GitHub)</span>'
       : '<span style="color:#7dd3fc;font-weight:600">Simulación previa en tiempo real</span>';
     banner.innerHTML = `${prefix}
-      <span>Tramos alineados: <b>${st.chainsStraightened}</b></span>
-      <span>Esquinas soldadas: <b>${st.weldedClusters}</b></span>
-      <span>Empalmes en T: <b>${st.tSnaps + st.tSplits}</b></span>
-      <span>Calles suavizadas: <b>${st.streetsSmoothed}</b></span>
-      <span>Desplazamiento máx: <b>${st.maxShiftM} m</b></span>
-      <span>Variación área máx: <b>${st.maxAreaPct}%</b></span>`;
+      <span>Tramos alineados: <b>${st.chainsStraightened != null ? st.chainsStraightened : '-'}</b></span>
+      <span>Esquinas soldadas: <b>${st.weldedClusters != null ? st.weldedClusters : '-'}</b></span>
+      <span>Arcos rotonda: <b>${st.roundaboutArcsFixed || 0}</b></span>
+      <span>Calles G2: <b>${st.streetsSmoothed || 0}</b></span>
+      <span>Bordes curvos: <b>${st.curvedFrontagesFixed || 0}</b></span>
+      <span>Desvío máx: <b>${st.maxShiftM != null ? st.maxShiftM : (st.maxDriftM || 0)} m</b></span>
+      <span>Variación área máx: <b>${st.maxAreaPct != null ? st.maxAreaPct + '%' : '0%'}</b></span>`;
   }
+}
+
+function _applyGeoResult(nextLines, stats, toastMsg) {
+  _lotes = nextLines;
+  _geoLastAppliedStats = stats;
+  _geoPreviewCache = null;
+  try { localStorage.setItem('ferrari360_lines', JSON.stringify(_lotes)); } catch (e) {}
+  renderSidebar();
+  renderGeometryStudio();
+  showToast(toastMsg, 'success');
 }
 
 function geoRunHarmonize() {
@@ -3681,14 +3800,22 @@ function geoRunHarmonize() {
   }
   const opts = _geoReadOpts();
   const res = H.harmonize(_lotes, opts);
-  _lotes = res.lines;
-  _geoLastAppliedStats = res.stats;
-  _geoPreviewCache = null;
+  _applyGeoResult(res.lines, res.stats, `✓ Armonizados ${res.stats.totalLotes} lotes (máx ${res.stats.maxShiftM} m). Haz clic en Guardar.`);
+}
 
-  try { localStorage.setItem('ferrari360_lines', JSON.stringify(_lotes)); } catch (e) {}
-  renderSidebar();
-  renderGeometryStudio();
-  showToast(`✓ Armonizados ${res.stats.totalLotes} lotes (máx ${res.stats.maxShiftM} m). Haz clic en Guardar.`, 'success');
+function geoRunStreetsOnly() {
+  const H = window.FerrariHarmonize;
+  if (!H || !H.harmonizeStreetsOnly) return showToast('Motor de curvas G2 no disponible', 'error');
+  if (!_lotes || !_lotes.length) return showToast('No hay calles cargadas', 'info');
+
+  if (!_lotesPreHarmonize) {
+    _lotesPreHarmonize = JSON.parse(JSON.stringify(_lotes));
+  }
+  const opts = _geoReadOpts();
+  if (Math.abs((opts.streetMaxDevM || 0.85) - 0.85) > 0.04) opts.forceStreetPass = true;
+  const res = H.harmonizeStreetsOnly(_lotes, opts);
+  const st = res.stats || {};
+  _applyGeoResult(res.lines, st, `✓ Curvas G2: ${st.streetsSmoothed || 0} calles, ${st.curvedFrontagesFixed || 0} bordes curvos (${st.curvedLotsAdjusted || 0} lotes, quiebres ${st.kinksBefore || 0}→${st.kinksAfter || 0})`);
 }
 
 function geoUndoHarmonize() {

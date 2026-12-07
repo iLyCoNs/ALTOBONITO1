@@ -204,6 +204,29 @@
       });
     }
 
+    const smoothDevSlider = document.getElementById('calle-smooth-dev');
+    const smoothDevVal = document.getElementById('calle-smooth-dev-val');
+    if (smoothDevSlider) {
+      smoothDevSlider.addEventListener('input', function() {
+        const v = parseFloat(smoothDevSlider.value) || 0.85;
+        if (smoothDevVal) smoothDevVal.textContent = v.toFixed(2) + ' m';
+      });
+    }
+
+    const btnCurveHarmonize = document.getElementById('btn-calle-harmonize-curves');
+    if (btnCurveHarmonize) {
+      btnCurveHarmonize.addEventListener('click', function() {
+        const devEl = document.getElementById('calle-smooth-dev');
+        const maxDevM = devEl ? (parseFloat(devEl.value) || 0.85) : 0.85;
+        if (window.FerrariPanel && window.FerrariPanel.runCurveHarmonize) {
+          window.FerrariPanel.runCurveHarmonize(maxDevM);
+        } else {
+          const btn = document.getElementById('action-harmonize-streets');
+          btn && btn.click();
+        }
+      });
+    }
+
     console.log('[Ferrari/DrawCalle] ✓ Eventos registrados');
   }
 
@@ -312,8 +335,13 @@
       return;
     }
 
-    if (tipo === 'calle-curva-arq2' && pts.length >= 4 && window.FerrariHarmonize && window.FerrariHarmonize.smoothStreetPoints) {
-      pts = window.FerrariHarmonize.smoothStreetPoints(pts, 120);
+    const autoSmoothEl = document.getElementById('calle-auto-smooth');
+    const devEl = document.getElementById('calle-smooth-dev');
+    const wantSmooth = (tipo === 'calle-curva-arq2' && (!autoSmoothEl || autoSmoothEl.checked))
+      || (tipo === 'calle' && autoSmoothEl && autoSmoothEl.checked && pts.length >= 4);
+    if (wantSmooth && pts.length >= 3 && window.FerrariHarmonize && window.FerrariHarmonize.smoothStreetPoints) {
+      const maxDevM = devEl ? (parseFloat(devEl.value) || 0.85) : 0.85;
+      pts = window.FerrariHarmonize.smoothStreetPoints(pts, { maxDevM: maxDevM, cycles: 20, altitudeM: 120 });
     }
 
     const proj = window.FerrariCamera.getProjectionParams();
