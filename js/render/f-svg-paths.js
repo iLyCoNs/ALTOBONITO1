@@ -18,8 +18,10 @@
   // Refs DOM estáticas: getElementById cada frame es evitable.
   let _elUnion    = null;
   let _elShared   = null;
+  let _elSharedCasing   = null;
   let _elDivisionShared = null;
   let _elUnshared = null;
+  let _elUnsharedCasing = null;
   let _elHover    = null;
   let _elHandles  = null;
   let _hoveredLoteId = null;
@@ -34,7 +36,7 @@
   // Scratch para conteo de segmentos sin regex por frame.
   const _segScratch = { seg: 0 };
   // Últimos valores aplicados (evita re-escribir atributos idénticos).
-  let _lastBorderStroke = -1;
+  let _lastBorderStroke = '';
   let _lastBorderDash   = '';
   // Arrays reutilizados de partes de path (cero alocación por frame).
   const _unionParts     = [];
@@ -255,6 +257,117 @@
   let _edgeCacheVersion = -1;
   let _edgeCacheArray   = [];  // [{ p1, p2, shared, divisionShared, dash, gap }]
   let _edgeCacheCount   = 0;
+  let _chainedUnshared        = [];
+  let _chainedShared          = [];
+  let _chainedDivisionShared  = [];
+
+  function _chainBorderEdges(edgeList, collinearOnly) {
+    if (!edgeList.length) return [];
+    const math = window.FerrariMathScale;
+    const toG = (math && math.pitchYawToGround)
+      ? function (pt) { return math.pitchYawToGround(pt[0], pt[1], 120); }
+      : function (pt) { return { x: pt[1], z: pt[0] }; };
+    const ptKey = function (pt) { return pt[0].toFixed(4) + ',' + pt[1].toFixed(4); };
+
+    const dirVec = function (pA, pB) {
+      const a = toG(pA), b = toG(pB);
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len = Math.hypot(dx, dz) || 1;
+      return { ux: dx / len, uz: dz / len, len: len };
+    };
+
+    const items = [];
+    const adj = new Map();
+    const addAdj = function (k, entry) {
+      if (!adj.has(k)) adj.set(k, []);
+      adj.get(k).push(entry);
+    };
+
+    for (let i = 0; i < edgeList.length; i++) {
+      const e = edgeList[i];
+      const k1 = ptKey(e.p1);
+      const k2 = ptKey(e.p2);
+      if (k1 === k2) continue;
+      const d = dirVec(e.p1, e.p2);
+      items.push({ p1: e.p1, p2: e.p2, k1: k1, k2: k2, ux: d.ux, uz: d.uz, len: d.len, used: false });
+      const idx = items.length - 1;
+      addAdj(k1, { idx: idx, endKey: k2, endPt: e.p2, ux: d.ux, uz: d.uz });
+      addAdj(k2, { idx: idx, endKey: k1, endPt: e.p1, ux: -d.ux, uz: -d.uz });
+    }
+
+    const order = items.map(function (_, i) { return i; }).sort(function (a, b) {
+      return items[b].len - items[a].len;
+    });
+
+    const minCos = collinearOnly ? Math.cos(6 * Math.PI / 180) : -1.01;
+    const chains = [];
+
+    for (let oi = 0; oi < order.length; oi++) {
+      const startIdx = order[oi];
+      const e0 = items[startIdx];
+      if (e0.used) continue;
+      e0.used = true;
+
+      const pts = [e0.p1, e0.p2];
+      const keys = [e0.k1, e0.k2];
+      let headDir = { ux: -e0.ux, uz: -e0.uz };
+      let tailDir = { ux: e0.ux, uz: e0.uz };
+
+      // Extend tail
+      while (true) {
+        const currKey = keys[keys.length - 1];
+        const candidates = adj.get(currKey);
+        if (!candidates) break;
+        let best = null, bestDot = minCos;
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const c = candidates[ci];
+          if (items[c.idx].used) continue;
+          const dot = tailDir.ux * c.ux + tailDir.uz * c.uz;
+          if (dot > bestDot) {
+            bestDot = dot;
+            best = c;
+          }
+        }
+        if (!best) break;
+        items[best.idx].used = true;
+        pts.push(best.endPt);
+        keys.push(best.endKey);
+        tailDir = { ux: best.ux, uz: best.uz };
+        if (best.endKey === keys[0]) break;
+      }
+
+      // Extend head
+      if (keys[keys.length - 1] !== keys[0]) {
+        while (true) {
+          const currKey = keys[0];
+          const candidates = adj.get(currKey);
+          if (!candidates) break;
+          let best = null, bestDot = minCos;
+          for (let ci = 0; ci < candidates.length; ci++) {
+            const c = candidates[ci];
+            if (items[c.idx].used) continue;
+            const dot = headDir.ux * c.ux + headDir.uz * c.uz;
+            if (dot > bestDot) {
+              bestDot = dot;
+              best = c;
+            }
+          }
+          if (!best) break;
+          items[best.idx].used = true;
+          pts.unshift(best.endPt);
+          keys.unshift(best.endKey);
+          headDir = { ux: best.ux, uz: best.uz };
+          if (best.endKey === keys[keys.length - 1]) break;
+        }
+      }
+
+      const isClosed = !collinearOnly && pts.length >= 4 && keys[0] === keys[keys.length - 1];
+      if (isClosed) pts.pop();
+      chains.push({ pts: pts, closed: isClosed });
+    }
+
+    return chains;
+  }
 
   function _rebuildEdgeCache() {
     const lines = window.allDrawnLines;
@@ -291,7 +404,7 @@
     // idénticas. Las consolidamos en una sola costura punteada centrada.
     const math = window.FerrariMathScale;
     if (math && math.pitchYawToGround && math.groundToPitchYaw) {
-      const toleranceM = 2.5;
+      const toleranceM = 0.85;
       const matched = new Set();
       const ground = function (point) {
         return math.pitchYawToGround(point[0], point[1], 120);
@@ -312,6 +425,7 @@
           if (!ownerA || !ownerB || ownerA.lineId === ownerB.lineId) continue;
           const b1 = ground(b.p1);
           const b2 = ground(b.p2);
+          if (distance(a1, a2) < 2.0 || distance(b1, b2) < 2.0) continue;
           const direct = Math.max(distance(a1, b1), distance(a2, b2));
           const reverse = Math.max(distance(a1, b2), distance(a2, b1));
           const reversed = reverse < direct;
@@ -530,14 +644,105 @@
       });
     }
     _edgeCacheCount = _edgeCacheArray.length;
+
+    const unsharedList = [];
+    const sharedList = [];
+    const divisionList = [];
+    for (let i = 0; i < _edgeCacheCount; i++) {
+      const item = _edgeCacheArray[i];
+      if (item.divisionShared) divisionList.push(item);
+      else if (item.shared) sharedList.push(item);
+      else unsharedList.push(item);
+    }
+    _chainedUnshared = _chainBorderEdges(unsharedList, false);
+    _chainedShared = _chainBorderEdges(sharedList, true);
+    _chainedDivisionShared = _chainBorderEdges(divisionList, true);
+
     _edgeCacheVersion = window.DOMCache ? window.DOMCache.version : 0;
+  }
+
+  function _appendPolylineParts(chainList, proj, outParts) {
+    const FCam = window.FerrariCamera;
+    const Z_MIN = 0.001;
+    const minX = -64, maxX = proj.w + 64, minY = -64, maxY = proj.h + 64;
+
+    for (let ci = 0; ci < chainList.length; ci++) {
+      const chain = chainList[ci];
+      const pts = chain.pts;
+      const n = pts.length;
+      if (n < 2) continue;
+
+      const segCount = chain.closed ? n : n - 1;
+      let needMove = true;
+      let startedAt0 = false;
+      let continuous = true;
+
+      for (let s = 0; s < segCount; s++) {
+        const pA = pts[s];
+        const pB = pts[(s + 1) % n];
+        const cam1 = FCam.getCamFastInto(pA, _camA);
+        const cam2 = FCam.getCamFastInto(pB, _camB);
+
+        if (cam1.z <= Z_MIN && cam2.z <= Z_MIN) {
+          needMove = true;
+          continuous = false;
+          continue;
+        }
+        if (cam1.z <= Z_MIN) {
+          const t = (Z_MIN - cam1.z) / (cam2.z - cam1.z);
+          cam1.x += (cam2.x - cam1.x) * t;
+          cam1.y += (cam2.y - cam1.y) * t;
+          cam1.z = Z_MIN;
+          needMove = true;
+          continuous = false;
+        } else if (cam2.z <= Z_MIN) {
+          const t = (Z_MIN - cam2.z) / (cam1.z - cam2.z);
+          cam2.x += (cam1.x - cam2.x) * t;
+          cam2.y += (cam1.y - cam2.y) * t;
+          cam2.z = Z_MIN;
+          continuous = false;
+        }
+
+        const pt1 = FCam.camToPixel(cam1, proj);
+        const pt2 = FCam.camToPixel(cam2, proj);
+        if (!pt1.visible || !pt2.visible) {
+          needMove = true;
+          continuous = false;
+          continue;
+        }
+        if ((pt1.px < minX && pt2.px < minX) || (pt1.px > maxX && pt2.px > maxX) ||
+            (pt1.py < minY && pt2.py < minY) || (pt1.py > maxY && pt2.py > maxY)) {
+          needMove = true;
+          continuous = false;
+          continue;
+        }
+
+        if (needMove) {
+          outParts.push('M ' + pt1.px.toFixed(2) + ' ' + pt1.py.toFixed(2) + ' L ' + pt2.px.toFixed(2) + ' ' + pt2.py.toFixed(2));
+          needMove = false;
+          if (s === 0) startedAt0 = true;
+        } else {
+          outParts.push('L ' + pt2.px.toFixed(2) + ' ' + pt2.py.toFixed(2));
+        }
+
+        if (cam2.z === Z_MIN) {
+          needMove = true;
+        }
+      }
+
+      if (chain.closed && continuous && startedAt0 && !needMove) {
+        outParts.push('Z');
+      }
+    }
   }
 
   function _updateBorders(proj) {
     if (!_elShared || !_elUnshared) {
-      _elShared   = document.getElementById('shared-edges-path');
+      _elShared         = document.getElementById('shared-edges-path');
+      _elSharedCasing   = document.getElementById('shared-edges-casing');
       _elDivisionShared = document.getElementById('division-shared-edges-path');
-      _elUnshared = document.getElementById('unshared-edges-path');
+      _elUnshared       = document.getElementById('unshared-edges-path');
+      _elUnsharedCasing = document.getElementById('unshared-edges-casing');
       if (!_elShared || !_elDivisionShared || !_elUnshared) return;
     }
     if (!_elHover) _elHover = document.getElementById('hover-lote-edges-path');
@@ -547,66 +752,63 @@
       _rebuildEdgeCache();
     }
 
-    const FCam = window.FerrariCamera;
     _sharedParts.length = 0;
     _divisionSharedParts.length = 0;
     _unsharedParts.length = 0;
 
-    for (let i = 0; i < _edgeCacheCount; i++) {
-      const e = _edgeCacheArray[i];
-      const cam1 = FCam.getCamFastInto(e.p1, _camA);
-      const cam2 = FCam.getCamFastInto(e.p2, _camB);
+    _appendPolylineParts(_chainedShared, proj, _sharedParts);
+    _appendPolylineParts(_chainedDivisionShared, proj, _divisionSharedParts);
+    _appendPolylineParts(_chainedUnshared, proj, _unsharedParts);
 
-      if (cam1.z > 0.0001 && cam2.z > 0.0001) {
-        const pt1 = FCam.camToPixel(cam1, proj);
-        const pt2 = FCam.camToPixel(cam2, proj);
-        if (!pt1.visible || !pt2.visible) continue;
-        // Trivial reject (Cohen–Sutherland): arista enteramente fuera de la
-        // banda viewport+64px en un mismo lado → no puede cruzar pantalla.
-        // Al mirar hacia el cluster de lotes desde P≈-22°, cientos de aristas
-        // proyectan decenas de miles de px bajo el borde inferior (la gnomónica
-        // diverge hacia el nadir): sus dashes se teselan a lo largo de TODO el
-        // largo del segmento aunque estén recortados fuera de pantalla.
-        if ((pt1.px < -64 && pt2.px < -64) || (pt1.px > proj.w + 64 && pt2.px > proj.w + 64) ||
-            (pt1.py < -64 && pt2.py < -64) || (pt1.py > proj.h + 64 && pt2.py > proj.h + 64)) continue;
-        const lineStr = 'M ' + pt1.px.toFixed(2) + ' ' + pt1.py.toFixed(2) + ' L ' + pt2.px.toFixed(2) + ' ' + pt2.py.toFixed(2);
+    const dShared         = _sharedParts.length ? _sharedParts.join(' ') : 'M -9999 -9999';
+    const dDivisionShared = _divisionSharedParts.length ? _divisionSharedParts.join(' ') : 'M -9999 -9999';
+    const dUnshared       = _unsharedParts.length ? _unsharedParts.join(' ') : 'M -9999 -9999';
+    if (_elShared.getAttribute('d') !== dShared) {
+      _elShared.setAttribute('d', dShared);
+      if (_elSharedCasing) _elSharedCasing.setAttribute('d', dShared);
+    }
+    if (_elDivisionShared.getAttribute('d') !== dDivisionShared) _elDivisionShared.setAttribute('d', dDivisionShared);
+    if (_elUnshared.getAttribute('d') !== dUnshared) {
+      _elUnshared.setAttribute('d', dUnshared);
+      if (_elUnsharedCasing) _elUnsharedCasing.setAttribute('d', dUnshared);
+    }
 
-        if (e.divisionShared) {
-          _divisionSharedParts.push(lineStr);
-        } else if (e.shared) {
-          _sharedParts.push(lineStr);
-        } else {
-          _unsharedParts.push(lineStr);
-        }
+    const ls = window.FerrariLineStyle || {};
+    const baseOuter = Number(ls.outerWidth) > 0 ? Number(ls.outerWidth) : 2.55;
+    const baseInner = Number(ls.innerWidth) > 0 ? Number(ls.innerWidth) : 2.05;
+    const showCasing = ls.casing !== false;
+    const baseF = 0.5 * proj.w;
+    const scaleFactor = proj.f / baseF;
+    const zoomScale = Math.pow(Math.max(0.45, scaleFactor), 0.58);
+    const unsharedW = Math.round(baseOuter * zoomScale * 100) / 100;
+    const sharedW   = Math.round(baseInner * zoomScale * 100) / 100;
+    const divW      = Math.round((baseInner * 1.07) * zoomScale * 100) / 100;
+    const strokeKey = unsharedW + '|' + sharedW + '|' + (showCasing ? 1 : 0);
+
+    // Solo escribir atributos cuando el valor cambia (pan a fov fijo = constante)
+    if (strokeKey !== _lastBorderStroke) {
+      _lastBorderStroke = strokeKey;
+      _elShared.style.strokeWidth = sharedW + 'px';
+      _elDivisionShared.style.strokeWidth = Math.max(1.2, divW) + 'px';
+      _elUnshared.style.strokeWidth = unsharedW + 'px';
+      if (_elSharedCasing) {
+        _elSharedCasing.style.strokeWidth = (sharedW + 1.4).toFixed(2) + 'px';
+        _elSharedCasing.style.display = showCasing ? '' : 'none';
+      }
+      if (_elUnsharedCasing) {
+        _elUnsharedCasing.style.strokeWidth = (unsharedW + 1.8).toFixed(2) + 'px';
+        _elUnsharedCasing.style.display = showCasing ? '' : 'none';
       }
     }
 
-    const dShared    = _sharedParts.length   ? _sharedParts.join(' ')   : 'M -9999 -9999';
-    const dDivisionShared = _divisionSharedParts.length ? _divisionSharedParts.join(' ') : 'M -9999 -9999';
-    const dUnshared  = _unsharedParts.length ? _unsharedParts.join(' ') : 'M -9999 -9999';
-    if (_elShared.getAttribute('d')   !== dShared)   _elShared.setAttribute('d', dShared);
-    if (_elDivisionShared.getAttribute('d') !== dDivisionShared) _elDivisionShared.setAttribute('d', dDivisionShared);
-    if (_elUnshared.getAttribute('d') !== dUnshared) _elUnshared.setAttribute('d', dUnshared);
-
-    const baseF = 0.5 * proj.w;
-    const scaleFactor = proj.f / baseF;
-    const strokeW = Math.max(0.3, scaleFactor * 1.5);
-
-    // Solo escribir atributos cuando el valor cambia (pan a fov fijo = constante)
-    if (strokeW !== _lastBorderStroke) {
-      _lastBorderStroke = strokeW;
-      _elShared.style.strokeWidth = strokeW + 'px';
-      _elDivisionShared.style.strokeWidth = Math.max(1, strokeW * 1.1) + 'px';
-      _elUnshared.style.strokeWidth = strokeW + 'px';
-    }
-
-    const dashScale = Math.max(0.4, Math.min(2.5, scaleFactor));
-    const dashBase = Math.round(8 * dashScale);
-    const gapBase = Math.round(6 * dashScale);
+    const dashScale = Math.max(0.55, Math.min(2.2, zoomScale));
+    const dashBase = Math.round(11 * dashScale);
+    const gapBase = Math.round(7 * dashScale);
     const dashStr = dashBase + ' ' + gapBase;
     if (dashStr !== _lastBorderDash) {
       _lastBorderDash = dashStr;
       _elShared.setAttribute('stroke-dasharray', dashStr);
+      if (_elSharedCasing) _elSharedCasing.setAttribute('stroke-dasharray', dashStr);
     }
 
     // Las subdivisiones curvas usan un patrón mucho más aireado para no
@@ -620,7 +822,7 @@
         break;
       }
     }
-    const divisionScale = Math.max(0.65, Math.min(2.2, scaleFactor));
+    const divisionScale = Math.max(0.65, Math.min(2.2, zoomScale));
     _elDivisionShared.setAttribute('stroke-dasharray',
       Math.round(divisionDash * divisionScale) + ' ' + Math.round(divisionGap * divisionScale));
 
@@ -1033,7 +1235,7 @@
           if (fallbackPoly) _unionParts.push(fallbackPoly);
         }
 
-        const centerStroke = strokePx * 0.08;
+        const centerStroke = Math.max(1.3, strokePx * 0.085);
         const dash1        = strokePx * 0.8;
         const dash2        = strokePx * 0.5;
 

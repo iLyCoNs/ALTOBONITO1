@@ -345,6 +345,26 @@
     } else if (snapPitchEdge !== null) {
       targetPitch = snapPitchEdge;
       targetYaw = snapYawEdge;
+    } else if (editingOnlyLotes && _grabbedVertices.length > 0 && window.FerrariHarmonize) {
+      const g0 = _grabbedVertices[0];
+      const pts0 = g0.line && g0.line.puntos;
+      if (pts0 && pts0.length >= 3) {
+        const n = pts0.length;
+        const prevPt = pts0[(g0.pointIdx - 1 + n) % n];
+        const nextPt = pts0[(g0.pointIdx + 1) % n];
+        if (_shiftSnap) {
+          const prev2Pt = pts0[(g0.pointIdx - 2 + n) % n];
+          const ortho = window.FerrariHarmonize.snapOrthoFromSegment([prev2Pt, prevPt], [targetPitch, targetYaw]);
+          targetPitch = ortho[0];
+          targetYaw = ortho[1];
+        } else {
+          const col = window.FerrariHarmonize.snapCollinearBetween(prevPt, nextPt, [targetPitch, targetYaw], 0.35);
+          if (col && col.snapped) {
+            targetPitch = col.pt[0];
+            targetYaw = col.pt[1];
+          }
+        }
+      }
     }
 
     for (let i = 0; i < _grabbedVertices.length; i++) {
@@ -372,6 +392,21 @@
         }
       }
     } catch (err) { /* noop */ }
+
+    if (window.FerrariHarmonize && window.FerrariHarmonize.dedupePolygonPoints) {
+      const cleaned = new Set();
+      for (let i = 0; i < _grabbedVertices.length; i++) {
+        const line = _grabbedVertices[i].line;
+        if (!line || cleaned.has(line.id) || !_isLote(line) || !Array.isArray(line.puntos) || line.puntos.length <= 3) continue;
+        cleaned.add(line.id);
+        const deduped = window.FerrariHarmonize.dedupePolygonPoints(line.puntos, 0.12);
+        if (deduped.length !== line.puntos.length) {
+          line.puntos = deduped;
+          line._pinCentroid = null;
+          if (window.DOMCache) window.DOMCache.version++;
+        }
+      }
+    }
 
     if (window.FerrariStreetNetwork && window.FerrariStreetNetwork.integrateStreet) {
       const seen = new Set();

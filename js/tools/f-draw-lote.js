@@ -115,8 +115,7 @@
     const coords = _getCoords(e);
     if (!coords) return;
 
-    let [pitch, yaw] = coords;
-    [pitch, yaw] = _findSnapPoint(e, pitch, yaw);
+    let [pitch, yaw] = _resolveDrawPoint(e, coords[0], coords[1]);
 
     // ¿Cerrar polígono? (click en primer vértice con hover activo)
     if (window.FerrariOverlay.isCloseHover() &&
@@ -152,8 +151,8 @@
     if (!_activeTool) return;
     const coords = _getCoords(e);
     if (!coords) return;
-    
-    const [pitch, yaw] = _findSnapPoint(e, coords[0], coords[1]);
+
+    const [pitch, yaw] = _resolveDrawPoint(e, coords[0], coords[1]);
     window.FerrariOverlay.setCursor(pitch, yaw);
   }
 
@@ -268,20 +267,25 @@
       }
     }
 
+    // Limpiar micro-clics duplicados (< 15cm en suelo) manteniendo al menos 3 vértices
+    const cleanPts = (window.FerrariHarmonize && window.FerrariHarmonize.dedupePolygonPoints)
+      ? window.FerrariHarmonize.dedupePolygonPoints(pts, 0.15)
+      : pts;
+
     // Contar lotes existentes para autonumerar
     const numLotes = window.allDrawnLines.filter(l => l.tipo.startsWith('lote') || l.tipo.startsWith('franja')).length;
 
     // Guardar en state
     const id = window.FerrariState.addLine({
       tipo,
-      puntos: pts,
+      puntos: cleanPts,
       estado: 'disponible',
       titulo: `Lote ${numLotes + 1}`,
       createdAt:  Date.now()
     });
 
-    console.log('[Ferrari/DrawLote] Lote guardado:', id, '→', pts.length, 'vértices');
-    window.FerrariUI && window.FerrariUI.showToast(`Lote guardado (${pts.length} vértices)`, 'success');
+    console.log('[Ferrari/DrawLote] Lote guardado:', id, '→', cleanPts.length, 'vértices');
+    window.FerrariUI && window.FerrariUI.showToast(`Lote guardado (${cleanPts.length} vértices)`, 'success');
 
     // Limpiar overlay y comenzar uno nuevo
     window.FerrariOverlay.startDrawing([]);
@@ -315,6 +319,18 @@
   // ─── HELPERS ────────────────────────────────────────────────────
 
   const SNAP_RADIUS_PX = 12;
+
+  function _resolveDrawPoint(e, rawPitch, rawYaw) {
+    let [pitch, yaw] = _findSnapPoint(e, rawPitch, rawYaw);
+    const snapped = (pitch !== rawPitch || yaw !== rawYaw);
+    if (!snapped && e && e.shiftKey && window.FerrariHarmonize && window.FerrariHarmonize.snapOrthoFromSegment) {
+      const activePts = window.FerrariOverlay.getActivePoints();
+      if (activePts.length >= 2) {
+        [pitch, yaw] = window.FerrariHarmonize.snapOrthoFromSegment(activePts, [pitch, yaw]);
+      }
+    }
+    return [pitch, yaw];
+  }
 
   /**
    * Busca si el cursor está cerca de algún vértice existente para hacer Snap magnético.
@@ -366,7 +382,7 @@
         const pxPt = window.FerrariCamera.camToPixel(cam, proj);
         const dist = Math.sqrt((pxPt.px - mx)**2 + (pxPt.py - my)**2);
         
-        const vertexRadius = isLote ? 8 : SNAP_RADIUS_PX;
+        const vertexRadius = isLote ? 11 : SNAP_RADIUS_PX;
         if (dist < vertexRadius && dist < snapDistVertex) {
           snapDistVertex = dist;
           snapPitchVertex = pt[0];
@@ -397,7 +413,7 @@
           const closest = getClosestOnSegment(mx, my, s1.px, s1.py, s2.px, s2.py);
           const dist = Math.sqrt((closest.x - mx)**2 + (closest.y - my)**2);
 
-          const edgeRadius = isLote ? 8 : SNAP_RADIUS_PX;
+          const edgeRadius = isLote ? 11 : SNAP_RADIUS_PX;
           if (dist < edgeRadius && dist < snapDistEdge) {
             snapDistEdge = dist;
             const viewer = window.Ferrari && window.Ferrari.viewer;

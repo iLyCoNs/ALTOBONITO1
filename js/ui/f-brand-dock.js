@@ -34,6 +34,11 @@
     hideLoteFill: false,
     loteFillOnHoverOnly: false,
     loteHoverColor: 'neon-green',
+    lineStyle: {
+      outerWidth: 2.55,
+      innerWidth: 2.05,
+      casing: true
+    },
     contact: { ...CONTACT_DEFAULTS },
     updatedAt: null
   };
@@ -155,6 +160,14 @@
     if (b.hideLoteFill == null) b.hideLoteFill = false;
     if (b.loteFillOnHoverOnly == null) b.loteFillOnHoverOnly = false;
     if (b.loteHoverColor == null) b.loteHoverColor = 'neon-green';
+    const lsRaw = (brand && brand.lineStyle) || b.lineStyle || {};
+    const ow = parseFloat(lsRaw.outerWidth);
+    const iw = parseFloat(lsRaw.innerWidth);
+    b.lineStyle = {
+      outerWidth: Math.max(1.2, Math.min(4.5, isNaN(ow) ? 2.55 : ow)),
+      innerWidth: Math.max(1.0, Math.min(4.0, isNaN(iw) ? 2.05 : iw)),
+      casing: lsRaw.casing !== false
+    };
     b.contact = Object.assign({}, CONTACT_DEFAULTS, (brand && brand.contact) || b.contact || {});
     // Sync logoPath from gallery
     if (b.logoId && b.logos.length) {
@@ -182,7 +195,10 @@
       localStorage.setItem(CACHE_KEY, JSON.stringify(_brand));
     } catch (e) { /* quota */ }
 
-
+    window.FerrariLineStyle = Object.assign({}, _brand.lineStyle);
+    document.body.classList.toggle('kpk-no-line-casing', !_brand.lineStyle.casing);
+    if (window.FerrariCamera) window.FerrariCamera.markDirty();
+    if (window.FerrariRAF && window.FerrariRAF.markDataDirty) window.FerrariRAF.markDataDirty();
 
     const { dock, glass, name, logo, logoWrap, banner, bannerLink, title } = _els();
     if (!dock) return;

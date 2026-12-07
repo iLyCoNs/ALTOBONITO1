@@ -1005,9 +1005,81 @@
       transform: translateY(-1.5px);
       color: #fff;
     }
+    /* ══ ESTUDIO DE GEOMETRÍA CAD ══ */
+    .geo-stats-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    }
+    @media (max-width: 720px) {
+      .geo-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .geo-stat {
+      background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 3px;
+    }
+    .geo-stat strong { font-size: 19px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+    .geo-stat span { font-size: 11px; color: var(--text-3); letter-spacing: 0.02em; }
+    .geo-stat.is-warn strong { color: #fbbf24; }
+    .geo-stat.is-ok strong { color: #34d399; }
+    .geo-blueprint-wrap {
+      position: relative; border-radius: 14px; overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, rgba(16, 30, 50, 0.96), rgba(7, 11, 18, 0.98));
+      border: 1px solid rgba(0, 180, 255, 0.22); min-height: 320px;
+    }
+    .geo-blueprint-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap; padding: 10px 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.02);
+    }
+    .geo-mode-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .geo-mode-pill {
+      background: rgba(255,255,255,0.05); color: var(--text-2); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 8px; padding: 5px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .geo-mode-pill.is-on {
+      background: rgba(0, 180, 255, 0.2); color: #7dd3fc; border-color: rgba(0, 180, 255, 0.45);
+    }
+    .geo-legend { display: flex; gap: 12px; align-items: center; font-size: 11px; color: var(--text-2); }
+    .geo-legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+    #geo-blueprint-svg { width: 100%; height: 340px; display: block; }
+    .geo-result-banner {
+      display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px;
+      border-top: 1px solid rgba(255,255,255,0.07); background: rgba(0,0,0,0.28);
+      font-size: 11.5px; color: var(--text-2);
+    }
+    .geo-result-banner b { color: #fff; font-weight: 700; }
+    .geo-actions-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    }
+    .geo-btn-primary, .geo-btn-sec, .geo-btn-save {
+      border: 1px solid transparent; border-radius: 11px; padding: 10px 15px;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex;
+      align-items: center; gap: 7px; transition: all 0.2s;
+    }
+    .geo-btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #2563eb); color: #fff;
+      box-shadow: 0 6px 18px rgba(14, 165, 233, 0.28);
+    }
+    .geo-btn-primary:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .geo-btn-sec {
+      background: rgba(255,255,255,0.06); color: var(--text); border-color: rgba(255,255,255,0.12);
+    }
+    .geo-btn-sec:disabled { opacity: 0.4; cursor: not-allowed; }
+    .geo-btn-save {
+      background: linear-gradient(135deg, #10b981, #059669); color: #fff; margin-left: auto;
+    }
+    .geo-slider-row {
+      display: flex; align-items: center; gap: 12px;
+    }
+    .geo-slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .geo-slider-val {
+      min-width: 54px; text-align: right; font-size: 12px; font-weight: 700;
+      color: #7dd3fc; font-variant-numeric: tabular-nums;
+    }
   </style>
   <!-- Configuración predeterminada y local -->
-    <script src="config.js?v=4"></script>
+    <script src="config.js?v=16"></script>
+  <script src="js/core/f-math-scale.js?v=12"></script>
+  <script src="js/core/f-harmonize.js?v=1"></script>
   <script src="config.local.js" onerror="window.KPK_CONFIG=window.KPK_CONFIG||null"></script>
 </head>
 <body>
@@ -1103,6 +1175,10 @@
         <button type="button" class="sidebar-nav-btn" data-section="identidad" role="tab">
           <span class="sidebar-nav-ico">✦</span>
           <span class="sidebar-nav-meta"><strong>Identidad</strong><span>Dock título y logo</span></span>
+        </button>
+        <button type="button" class="sidebar-nav-btn" data-section="geometria" role="tab">
+          <span class="sidebar-nav-ico">📐</span>
+          <span class="sidebar-nav-meta"><strong>Geometría CAD</strong><span>Líneas, grosor y curvas</span></span>
         </button>
         <button type="button" class="sidebar-nav-btn" data-section="contacto" role="tab">
           <span class="sidebar-nav-ico">✉</span>
@@ -1436,6 +1512,135 @@
         </div>
       </div>
 
+      <!-- PANEL DE GEOMETRÍA CAD Y GROSOR DE LÍNEAS -->
+      <div class="brand-card admin-section" id="geometry-card" data-admin-section="geometria" hidden>
+        <div class="brand-card-head">
+          <div>
+            <h2>Geometría CAD y Calidad de Trazos</h2>
+            <p class="brand-card-sub">Endereza segmentos dibujados a mano alzada, suelda esquinas vecinas, genera empalmes en T limpios y suaviza calles curvas sin mover el origen ni el final de cada lote ni alterar sus precios.</p>
+          </div>
+        </div>
+
+        <div class="geo-stats-grid" id="geo-stats-grid">
+          <div class="geo-stat"><strong id="geo-st-lotes">0</strong><span>Lotes libres analizados</span></div>
+          <div class="geo-stat"><strong id="geo-st-dups">0</strong><span>Duplicados / picos (&lt;0.3m)</span></div>
+          <div class="geo-stat"><strong id="geo-st-unwelded">0</strong><span>Esquinas separadas</span></div>
+          <div class="geo-stat"><strong id="geo-st-tjunc">0</strong><span>Empalmes en T pendientes</span></div>
+          <div class="geo-stat"><strong id="geo-st-chains">0</strong><span>Tramos curvos / torcidos</span></div>
+          <div class="geo-stat"><strong id="geo-st-streets">0</strong><span>Calles curvables</span></div>
+        </div>
+
+        <div class="geo-blueprint-wrap">
+          <div class="geo-blueprint-toolbar">
+            <div class="geo-mode-pills">
+              <button type="button" class="geo-mode-pill" data-geo-mode="before" onclick="setGeoPreviewMode('before')">Solo Original</button>
+              <button type="button" class="geo-mode-pill is-on" data-geo-mode="compare" onclick="setGeoPreviewMode('compare')">Comparar (Antes + CAD)</button>
+              <button type="button" class="geo-mode-pill" data-geo-mode="after" onclick="setGeoPreviewMode('after')">Resultado CAD</button>
+            </div>
+            <div class="geo-legend">
+              <span><i style="background:#f59e0b"></i>Original</span>
+              <span><i style="background:#38bdf8"></i>CAD Armonizado</span>
+              <span><i style="background:rgba(165,168,178,0.65)"></i>Calles</span>
+            </div>
+          </div>
+          <svg id="geo-blueprint-svg" viewBox="0 0 800 360" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="geo-result-banner" id="geo-result-banner">
+            <span>Cargando análisis geométrico en plano suelo…</span>
+          </div>
+        </div>
+
+        <div class="ecard" style="padding:16px 18px;margin:0">
+          <div class="ecard-title">Motor de Armonización Automática</div>
+          <div class="egrid">
+            <div class="efield">
+              <label>Tolerancia de rectificado (alinear tramos casi rectos)</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-opt-straighten" min="0.25" max="1.40" step="0.05" value="0.75" oninput="renderGeometryStudio()">
+                <span class="geo-slider-val" id="geo-opt-straighten-val">0.75 m</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Radio para soldar esquinas compartidas entre lotes</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-opt-weld" min="0.20" max="1.00" step="0.05" value="0.55" oninput="renderGeometryStudio()">
+                <span class="geo-slider-val" id="geo-opt-weld-val">0.55 m</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Distancia de empalme en T sobre bordes vecinos</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-opt-tjunc" min="0.30" max="1.50" step="0.05" value="0.85" oninput="renderGeometryStudio()">
+                <span class="geo-slider-val" id="geo-opt-tjunc-val">0.85 m</span>
+              </div>
+            </div>
+            <div class="efield" style="justify-content:flex-end">
+              <label class="brand-toggle" for="geo-opt-smooth" style="margin:0;padding:8px 12px">
+                <div class="brand-toggle-text">
+                  <strong>Suavizar calles curvas</strong>
+                  Interpolación Catmull-Rom en arterias
+                </div>
+                <div class="brand-switch">
+                  <input type="checkbox" id="geo-opt-smooth" checked onchange="renderGeometryStudio()">
+                  <span></span>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="geo-actions-bar" style="margin-top:14px">
+            <button type="button" class="geo-btn-primary" id="btn-geo-harmonize" onclick="geoRunHarmonize()">
+              <span>⚡ Armonizar geometría ahora</span>
+            </button>
+            <button type="button" class="geo-btn-sec" id="btn-geo-undo" onclick="geoUndoHarmonize()" disabled>
+              <span>↩ Deshacer último cambio</span>
+            </button>
+            <button type="button" class="geo-btn-save" id="btn-geo-save" onclick="geoSaveGeometry()">
+              <span>💾 Guardar geometría en GitHub</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="ecard" style="padding:16px 18px;margin:0">
+          <div class="ecard-title">Grosor y Nitidez en Vista 360° (data/brand.json)</div>
+          <div class="egrid">
+            <div class="efield">
+              <label>Bordes exteriores / frente a calle (px base a 90° FOV)</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-outer-width" min="1.2" max="4.5" step="0.05" value="2.55" oninput="_syncGeoLineStyleUI()">
+                <span class="geo-slider-val" id="geo-outer-width-val">2.55 px</span>
+              </div>
+            </div>
+            <div class="efield">
+              <label>Costuras compartidas entre lotes vecinos (px base)</label>
+              <div class="geo-slider-row">
+                <input type="range" id="geo-inner-width" min="1.0" max="4.0" step="0.05" value="2.05" oninput="_syncGeoLineStyleUI()">
+                <span class="geo-slider-val" id="geo-inner-width-val">2.05 px</span>
+              </div>
+            </div>
+            <div class="efield full">
+              <label class="brand-toggle" for="geo-line-casing" style="margin:0">
+                <div class="brand-toggle-text">
+                  <strong>Halo oscuro CAD bajo trazos blancos (casing)</strong>
+                  Activa un reborde oscuro sutil debajo de cada línea blanca para resaltar desde gran altura y reducir dientes de sierra.
+                </div>
+                <div class="brand-switch">
+                  <input type="checkbox" id="geo-line-casing" checked onchange="_syncGeoLineStyleUI()">
+                  <span></span>
+                </div>
+              </label>
+            </div>
+          </div>
+          <div class="geo-actions-bar" style="margin-top:14px">
+            <button type="button" class="geo-btn-sec" onclick="geoResetLineStyle()">
+              <span>↺ Valores recomendados (2.55 / 2.05 px)</span>
+            </button>
+            <button type="button" class="btn-brand-save" style="margin-left:auto" onclick="saveBrand()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <span>Publicar grosor de trazos en GitHub</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="editor-placeholder admin-section" id="ed-placeholder" data-admin-section="lotes">
         <div class="ph-ico">✏️</div>
         <h3>Selecciona un Lote a Modificar</h3>
@@ -1569,6 +1774,7 @@ const CFG = {
   GITHUB_OWNER: localStorage.getItem('ferrari_github_owner') || 'iLyCoNs',
   GITHUB_REPO:  localStorage.getItem('ferrari_github_repo') || 'ALTOBONITO1',
   DATA_PATH:    'data/datos.json',
+  LOTES_PATH:   'data/lotes.json',
   BRAND_PATH:   'data/brand.json',
   LOGO_DIR:     'assets/brand/logos',
   BANNER_DIR:   'assets/brand/banners',
@@ -1576,7 +1782,8 @@ const CFG = {
 };
 
 /* ══ ESTADO ══ */
-let _sess = null, _lotes = [], _geo = null, _cid = null, _estado = 'disponible', _sha = null, _uf = 38000;
+let _sess = null, _lotes = [], _geo = null, _cid = null, _estado = 'disponible', _sha = null, _lotesSha = null, _uf = 38000;
+let _lotesPreHarmonize = null, _geoPreviewCache = null, _geoPreviewMode = 'compare', _geoLastAppliedStats = null;
 let _backupSmartPins = null;
 try {
   const cachedBackup = sessionStorage.getItem('ferrari360_backup_pins');
@@ -1714,6 +1921,10 @@ async function loadFromGitHub(forceBypassCache = false) {
         _lotes = parsed.lotes || [];
         _geo = parsed.geo || null;
       }
+      _lotesPreHarmonize = null;
+      _geoPreviewCache = null;
+      _geoLastAppliedStats = null;
+      if (_adminSection === 'geometria') renderGeometryStudio();
       console.log(`Cargados ${_lotes.length} lotes desde datos.json`);
     }
   } catch(e) { _lotes = []; _geo = null; showToast('Error cargando: ' + e.message, 'error'); }
@@ -2072,7 +2283,7 @@ function _deobfuscateKey(encKey) {
 }
 
 function _brandDefaults() {
-  return { version: 3, projectName: '', logoPath: null, logoId: null, logos: [], titleBannerPath: null, titleBannerHref: null, titleBannerScale: 100, font: 'cormorant', dockStyle: 'crystal', mobileSolid: true, hideLoteFill: false, loteFillOnHoverOnly: false, loteHoverColor: 'neon-green', contact: Object.assign({}, CONTACT_DEFAULTS), updatedAt: null };
+  return { version: 3, projectName: '', logoPath: null, logoId: null, logos: [], titleBannerPath: null, titleBannerHref: null, titleBannerScale: 100, font: 'cormorant', dockStyle: 'crystal', mobileSolid: true, hideLoteFill: false, loteFillOnHoverOnly: false, loteHoverColor: 'neon-green', lineStyle: { outerWidth: 2.55, innerWidth: 2.05, casing: true }, contact: Object.assign({}, CONTACT_DEFAULTS), updatedAt: null };
 }
 
 function _clampBannerScale(n) {
@@ -2094,6 +2305,14 @@ function _normalizeBrand(raw) {
   b.titleBannerScale = _clampBannerScale(b.titleBannerScale);
   b.titleBannerHref = _normalizeBannerHref(b.titleBannerHref);
   b.contact = Object.assign({}, CONTACT_DEFAULTS, (raw && raw.contact) || b.contact || {});
+  const lsRaw = (raw && raw.lineStyle) || b.lineStyle || {};
+  const ow = parseFloat(lsRaw.outerWidth);
+  const iw = parseFloat(lsRaw.innerWidth);
+  b.lineStyle = {
+    outerWidth: Math.max(1.2, Math.min(4.5, isNaN(ow) ? 2.55 : ow)),
+    innerWidth: Math.max(1.0, Math.min(4.0, isNaN(iw) ? 2.05 : iw)),
+    casing: lsRaw.casing !== false
+  };
   if (b.logoPath && !b.logoId && b.logos.length === 0) {
     b.logoId = 'legacy';
     b.logos = [{ id: 'legacy', path: b.logoPath, name: 'Logo principal', ext: (b.logoPath.split('.').pop() || 'png'), createdAt: b.updatedAt || Date.now() }];
@@ -2758,6 +2977,7 @@ async function loadBrandFromGitHub() {
   setBrandFont(_brandFont);
   setBrandStyle(_brandStyle);
   _fillContactForm(_brand.contact);
+  _fillGeoLineStyleForm(_brand.lineStyle);
   renderBrandGallery();
   liveBrandPreview();
 }
@@ -2895,6 +3115,7 @@ async function saveBrand() {
       hideLoteFill,
       loteFillOnHoverOnly,
       loteHoverColor: _hoverColorSelected,
+      lineStyle: _readGeoLineStyleFromForm(),
       contact: _readContactFromForm(),
       updatedAt: stamp
     };
@@ -2956,6 +3177,7 @@ function setAdminSection(sec) {
 
   if (_adminSection === 'contacto') liveContactPreview();
   if (_adminSection === 'identidad') liveBrandPreview();
+  if (_adminSection === 'geometria') renderGeometryStudio();
 }
 
 function _readContactFromForm() {
@@ -3217,6 +3439,15 @@ async function saveAll() {
     if (!r.ok) { const e = await r.json(); throw new Error(e.message || 'Error GitHub'); }
     const res = await r.json();
     _sha = res.content.sha;
+    try {
+      const lotesMeta = await _getFileMeta(CFG.LOTES_PATH);
+      const lotesStr = JSON.stringify(_lotes, null, 2);
+      const lotesB64 = btoa(unescape(encodeURIComponent(lotesStr)));
+      const putL = await _putGitHubFile(CFG.LOTES_PATH, lotesB64, `Admin: sincronizar lotes (${_lotes.length})`, lotesMeta ? lotesMeta.sha : _lotesSha);
+      if (putL && putL.content && putL.content.sha) _lotesSha = putL.content.sha;
+    } catch (syncErr) {
+      console.warn('[Admin] Sync secundario lotes.json omitido:', syncErr.message);
+    }
     
     showToast('✓ Lotes guardados en GitHub', 'success');
   } catch(e) {
@@ -3227,6 +3458,262 @@ async function saveAll() {
       btn.style.opacity = '1';
       btn.style.pointerEvents = 'all';
     }
+  }
+}
+
+/* ══ ESTUDIO DE GEOMETRÍA CAD ══ */
+function _syncGeoLineStyleUI() {
+  const outerEl = document.getElementById('geo-outer-width');
+  const innerEl = document.getElementById('geo-inner-width');
+  const outerVal = document.getElementById('geo-outer-width-val');
+  const innerVal = document.getElementById('geo-inner-width-val');
+  if (outerEl && outerVal) outerVal.textContent = parseFloat(outerEl.value || 2.55).toFixed(2) + ' px';
+  if (innerEl && innerVal) innerVal.textContent = parseFloat(innerEl.value || 2.05).toFixed(2) + ' px';
+}
+
+function _fillGeoLineStyleForm(ls) {
+  const def = { outerWidth: 2.55, innerWidth: 2.05, casing: true };
+  const s = Object.assign({}, def, ls || {});
+  const outerEl = document.getElementById('geo-outer-width');
+  const innerEl = document.getElementById('geo-inner-width');
+  const casingEl = document.getElementById('geo-line-casing');
+  if (outerEl) outerEl.value = String(s.outerWidth);
+  if (innerEl) innerEl.value = String(s.innerWidth);
+  if (casingEl) casingEl.checked = s.casing !== false;
+  _syncGeoLineStyleUI();
+}
+
+function _readGeoLineStyleFromForm() {
+  const fallback = (_brand && _brand.lineStyle) || { outerWidth: 2.55, innerWidth: 2.05, casing: true };
+  const outerEl = document.getElementById('geo-outer-width');
+  const innerEl = document.getElementById('geo-inner-width');
+  const casingEl = document.getElementById('geo-line-casing');
+  const ow = outerEl ? parseFloat(outerEl.value) : Number(fallback.outerWidth);
+  const iw = innerEl ? parseFloat(innerEl.value) : Number(fallback.innerWidth);
+  return {
+    outerWidth: Math.max(1.2, Math.min(4.5, isNaN(ow) ? 2.55 : ow)),
+    innerWidth: Math.max(1.0, Math.min(4.0, isNaN(iw) ? 2.05 : iw)),
+    casing: casingEl ? !!casingEl.checked : (fallback.casing !== false)
+  };
+}
+
+function geoResetLineStyle() {
+  _fillGeoLineStyleForm({ outerWidth: 2.55, innerWidth: 2.05, casing: true });
+  showToast('Valores recomendados restaurados (publica para aplicar en el tour)', 'info');
+}
+
+function _geoReadOpts() {
+  const sEl = document.getElementById('geo-opt-straighten');
+  const wEl = document.getElementById('geo-opt-weld');
+  const tEl = document.getElementById('geo-opt-tjunc');
+  const smEl = document.getElementById('geo-opt-smooth');
+  const straightenMaxDevM = sEl ? parseFloat(sEl.value) : 0.75;
+  const weldRadiusM = wEl ? parseFloat(wEl.value) : 0.55;
+  const tJunctionTolM = tEl ? parseFloat(tEl.value) : 0.85;
+  const smoothStreets = smEl ? !!smEl.checked : true;
+
+  const sVal = document.getElementById('geo-opt-straighten-val');
+  const wVal = document.getElementById('geo-opt-weld-val');
+  const tVal = document.getElementById('geo-opt-tjunc-val');
+  if (sVal) sVal.textContent = straightenMaxDevM.toFixed(2) + ' m';
+  if (wVal) wVal.textContent = weldRadiusM.toFixed(2) + ' m';
+  if (tVal) tVal.textContent = tJunctionTolM.toFixed(2) + ' m';
+
+  return { straightenMaxDevM, weldRadiusM, tJunctionTolM, smoothStreets };
+}
+
+function setGeoPreviewMode(mode) {
+  _geoPreviewMode = (mode === 'before' || mode === 'after') ? mode : 'compare';
+  document.querySelectorAll('.geo-mode-pill').forEach(b => {
+    b.classList.toggle('is-on', b.dataset.geoMode === _geoPreviewMode);
+  });
+  renderGeometryBlueprint();
+}
+
+function _setGeoStat(id, value, warnWhenPositive) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = String(value);
+  const card = el.closest('.geo-stat');
+  if (!card) return;
+  card.classList.remove('is-warn', 'is-ok');
+  if (warnWhenPositive) {
+    card.classList.add(value > 0 ? 'is-warn' : 'is-ok');
+  }
+}
+
+function renderGeometryStudio() {
+  const H = window.FerrariHarmonize;
+  if (!H) return;
+  const opts = _geoReadOpts();
+  const diag = H.analyze(_lotes || [], opts);
+
+  _setGeoStat('geo-st-lotes', diag.totalLotes, false);
+  _setGeoStat('geo-st-dups', diag.duplicateCount + diag.spikeCount, true);
+  _setGeoStat('geo-st-unwelded', diag.unweldedCount, true);
+  _setGeoStat('geo-st-tjunc', diag.tJunctionCount, true);
+  _setGeoStat('geo-st-chains', diag.straightChainCount, true);
+  _setGeoStat('geo-st-streets', diag.curvedStreets, false);
+
+  const undoBtn = document.getElementById('btn-geo-undo');
+  if (undoBtn) undoBtn.disabled = !_lotesPreHarmonize;
+
+  const optsKey = JSON.stringify([opts, (_lotes || []).length, _lotesPreHarmonize ? 1 : 0]);
+  if (!_geoPreviewCache || _geoPreviewCache.key !== optsKey) {
+    const sourceLines = _lotesPreHarmonize || _lotes || [];
+    const sim = sourceLines.length ? H.harmonize(sourceLines, opts) : null;
+    _geoPreviewCache = {
+      key: optsKey,
+      beforeLines: sourceLines,
+      sim: sim
+    };
+  }
+  renderGeometryBlueprint();
+}
+
+function renderGeometryBlueprint() {
+  const svg = document.getElementById('geo-blueprint-svg');
+  const banner = document.getElementById('geo-result-banner');
+  const H = window.FerrariHarmonize;
+  if (!svg || !H) return;
+
+  if (!_lotes || !_lotes.length) {
+    svg.innerHTML = '<text x="400" y="185" text-anchor="middle" fill="#64748b" font-size="13">Carga los lotes desde GitHub para ver el plano CAD 2D</text>';
+    if (banner) banner.innerHTML = '<span>Sin elementos cargados.</span>';
+    return;
+  }
+
+  const cache = _geoPreviewCache;
+  const sim = cache ? cache.sim : null;
+  const beforeGround = sim ? sim.beforeGround : [];
+  const afterLines = _lotesPreHarmonize ? _lotes : (sim ? sim.lines : _lotes);
+  const afterGround = _lotesPreHarmonize
+    ? _lotes.filter(l => l && l.tipo === 'lote-libre' && Array.isArray(l.puntos) && l.puntos.length >= 3)
+        .map(l => ({ id: l.id, titulo: l.titulo, pts: l.puntos.map(p => H.toGround(p)) }))
+    : (sim ? sim.afterGround : []);
+
+  const streets = (afterLines || []).filter(l => l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2') && Array.isArray(l.puntos) && l.puntos.length >= 2);
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  const pushG = (g) => {
+    if (!g || !isFinite(g.x) || !isFinite(g.z)) return;
+    if (g.x < minX) minX = g.x;
+    if (g.x > maxX) maxX = g.x;
+    if (g.z < minZ) minZ = g.z;
+    if (g.z > maxZ) maxZ = g.z;
+  };
+  beforeGround.forEach(p => p.pts.forEach(pushG));
+  afterGround.forEach(p => p.pts.forEach(pushG));
+  streets.forEach(st => (st._streetPolygon || st.puntos).forEach(pt => pushG(H.toGround(pt))));
+
+  if (!isFinite(minX)) {
+    svg.innerHTML = '<text x="400" y="185" text-anchor="middle" fill="#64748b" font-size="13">No hay polígonos georreferenciados</text>';
+    return;
+  }
+
+  const W = 800, Hsvg = 360, PAD = 24;
+  const spanX = Math.max(10, maxX - minX);
+  const spanZ = Math.max(10, maxZ - minZ);
+  const sc = Math.min((W - 2 * PAD) / spanX, (Hsvg - 2 * PAD) / spanZ);
+  const offX = (W - spanX * sc) * 0.5 - minX * sc;
+  const offY = (Hsvg - spanZ * sc) * 0.5 - minZ * sc;
+  const mapG = (g) => `${(g.x * sc + offX).toFixed(1)},${(g.z * sc + offY).toFixed(1)}`;
+
+  let markup = '';
+  // Calles de contexto
+  for (let i = 0; i < streets.length; i++) {
+    const st = streets[i];
+    if (Array.isArray(st._streetPolygon) && st._streetPolygon.length >= 3) {
+      const ptsAttr = st._streetPolygon.map(p => mapG(H.toGround(p))).join(' ');
+      markup += `<polygon points="${ptsAttr}" fill="rgba(165,168,178,0.22)" stroke="rgba(226,232,240,0.28)" stroke-width="0.9"/>`;
+    } else {
+      const ptsAttr = st.puntos.map(p => mapG(H.toGround(p))).join(' ');
+      markup += `<polyline points="${ptsAttr}" fill="none" stroke="rgba(226,232,240,0.45)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+  }
+
+  // Capa Original ("Antes")
+  if (_geoPreviewMode === 'before' || _geoPreviewMode === 'compare') {
+    const opacity = _geoPreviewMode === 'before' ? '0.92' : '0.68';
+    const dash = _geoPreviewMode === 'compare' ? 'stroke-dasharray="4 3"' : '';
+    for (let i = 0; i < beforeGround.length; i++) {
+      const ptsAttr = beforeGround[i].pts.map(mapG).join(' ');
+      markup += `<polygon points="${ptsAttr}" fill="rgba(245,158,11,0.05)" stroke="#f59e0b" stroke-opacity="${opacity}" stroke-width="1.2" ${dash}/>`;
+    }
+  }
+
+  // Capa Armonizada ("Después")
+  if (_geoPreviewMode === 'after' || _geoPreviewMode === 'compare') {
+    for (let i = 0; i < afterGround.length; i++) {
+      const ptsAttr = afterGround[i].pts.map(mapG).join(' ');
+      markup += `<polygon points="${ptsAttr}" fill="rgba(56,189,248,0.08)" stroke="#38bdf8" stroke-width="1.45" stroke-linejoin="round"/>`;
+    }
+  }
+
+  svg.innerHTML = markup;
+
+  if (banner) {
+    const st = _geoLastAppliedStats || (sim && sim.stats);
+    if (!st) {
+      banner.innerHTML = '<span>Vista lista.</span>';
+      return;
+    }
+    const prefix = _lotesPreHarmonize
+      ? '<span style="color:#34d399;font-weight:700">✓ Armonizado en memoria (falta Guardar en GitHub)</span>'
+      : '<span style="color:#7dd3fc;font-weight:600">Simulación previa en tiempo real</span>';
+    banner.innerHTML = `${prefix}
+      <span>Tramos alineados: <b>${st.chainsStraightened}</b></span>
+      <span>Esquinas soldadas: <b>${st.weldedClusters}</b></span>
+      <span>Empalmes en T: <b>${st.tSnaps + st.tSplits}</b></span>
+      <span>Calles suavizadas: <b>${st.streetsSmoothed}</b></span>
+      <span>Desplazamiento máx: <b>${st.maxShiftM} m</b></span>
+      <span>Variación área máx: <b>${st.maxAreaPct}%</b></span>`;
+  }
+}
+
+function geoRunHarmonize() {
+  const H = window.FerrariHarmonize;
+  if (!H) return showToast('Motor CAD no disponible', 'error');
+  if (!_lotes || !_lotes.length) return showToast('No hay lotes cargados para armonizar', 'info');
+
+  if (!_lotesPreHarmonize) {
+    _lotesPreHarmonize = JSON.parse(JSON.stringify(_lotes));
+  }
+  const opts = _geoReadOpts();
+  const res = H.harmonize(_lotes, opts);
+  _lotes = res.lines;
+  _geoLastAppliedStats = res.stats;
+  _geoPreviewCache = null;
+
+  try { localStorage.setItem('ferrari360_lines', JSON.stringify(_lotes)); } catch (e) {}
+  renderSidebar();
+  renderGeometryStudio();
+  showToast(`✓ Armonizados ${res.stats.totalLotes} lotes (máx ${res.stats.maxShiftM} m). Haz clic en Guardar.`, 'success');
+}
+
+function geoUndoHarmonize() {
+  if (!_lotesPreHarmonize) return;
+  _lotes = _lotesPreHarmonize;
+  _lotesPreHarmonize = null;
+  _geoLastAppliedStats = null;
+  _geoPreviewCache = null;
+  try { localStorage.setItem('ferrari360_lines', JSON.stringify(_lotes)); } catch (e) {}
+  renderSidebar();
+  renderGeometryStudio();
+  showToast('Geometría original restaurada', 'info');
+}
+
+async function geoSaveGeometry() {
+  const btn = document.getElementById('btn-geo-save');
+  if (btn) btn.disabled = true;
+  try {
+    await saveAll();
+    _lotesPreHarmonize = null;
+    _geoLastAppliedStats = null;
+    _geoPreviewCache = null;
+    renderGeometryStudio();
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 

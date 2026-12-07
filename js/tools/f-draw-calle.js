@@ -304,12 +304,16 @@
   // ─── LÓGICA ───────────────────────────────────────────────────────
 
   function _finishLine() {
-    const pts  = window.FerrariOverlay.getActivePoints();
+    let pts    = window.FerrariOverlay.getActivePoints();
     const tipo = _activeTool;
 
     if (pts.length < 2) {
       window.FerrariUI && window.FerrariUI.showToast('Se necesitan al menos 2 puntos.', 'error');
       return;
+    }
+
+    if (tipo === 'calle-curva-arq2' && pts.length >= 4 && window.FerrariHarmonize && window.FerrariHarmonize.smoothStreetPoints) {
+      pts = window.FerrariHarmonize.smoothStreetPoints(pts, 120);
     }
 
     const proj = window.FerrariCamera.getProjectionParams();

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&family=Cormorant+Garamond:wght@500;600;700&family=Josefin+Sans:wght@400;500;600&family=Montserrat:wght@500;600;700&family=Outfit:wght@400;500;600&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="pannellum.css?v=7">
-  <link rel="stylesheet" href="css/ferrari.css?v=51">
+  <link rel="stylesheet" href="css/ferrari.css?v=54">
   <!-- Pills dock/CTA glass (vence a ferrari). Clásico: css/kbd-buttons-classic.css al final. -->
   <link rel="stylesheet" href="css/kbd-buttons-glass.css?v=4">
   <link rel="stylesheet" href="css/f-gallery.css?v=1">
@@ -21,14 +21,14 @@
   <link rel="stylesheet" href="css/f-calendar.css?v=6">
   <link rel="stylesheet" href="css/f-draggable.css?v=2">
   <!-- Configuración predeterminada (API keys obfuscadas) — en el repositorio -->
-  <script src="config.js?v=15"></script>
+  <script src="config.js?v=16"></script>
   <!-- Configuración local (API keys de desarrollo) — gitignoreado -->
   <script src="config.local.js" onerror="window.KPK_CONFIG=window.KPK_CONFIG||null"></script>
   <script>
     (function() {
       var cfg = window.KPK_CONFIG;
       if (!cfg) return;
-      var currentVer = String(cfg.configVersion || '15');
+      var currentVer = String(cfg.configVersion || '16');
       var prevVer = localStorage.getItem('kpk_config_version');
       if (prevVer !== currentVer) {
         try {
@@ -75,17 +75,20 @@
     ════════════════════════════════════════════════ -->
     <svg id="loteo-svg"
          xmlns="http://www.w3.org/2000/svg"
+         shape-rendering="geometricPrecision"
          aria-hidden="true">
       <!-- Orden de capas: z-index visual de menor a mayor -->
-      <g id="layer-calles-bordes"   class="svg-layer">
-        <path id="unshared-edges-path" class="path-border-neon" d="M -9999 -9999" />
-        <path id="shared-edges-path" class="path-costura" d="M -9999 -9999" />
-        <path id="division-shared-edges-path" class="path-costura-division" d="M -9999 -9999" />
-      </g>
       <g id="layer-calles-asfalto"  class="svg-layer">
         <path id="calles-asfalto-union" class="path-calle-union" d="M -9999 -9999" />
       </g>
       <g id="layer-lotes"           class="svg-layer"></g>
+      <g id="layer-calles-bordes"   class="svg-layer">
+        <path id="unshared-edges-casing" class="path-border-casing" d="M -9999 -9999" />
+        <path id="shared-edges-casing" class="path-costura-casing" d="M -9999 -9999" />
+        <path id="unshared-edges-path" class="path-border-neon" d="M -9999 -9999" />
+        <path id="shared-edges-path" class="path-costura" d="M -9999 -9999" />
+        <path id="division-shared-edges-path" class="path-costura-division" d="M -9999 -9999" />
+      </g>
       <!-- Glow hover encima del relleno de lotes (sin capturar pointer) -->
       <g id="layer-lote-hover" class="svg-layer" pointer-events="none">
         <path id="hover-lote-edges-path" class="path-border-hover-fx" d="M -9999 -9999" fill="none" />
@@ -413,6 +416,19 @@
       </button>
     </div>
 
+    <div class="kpk-section-label">GEOMETRÍA CAD</div>
+
+    <div class="kpk-actions-row">
+      <button id="action-harmonize" class="kpk-action-btn kpk-btn-primary" title="Enderezar líneas, soldar esquinas y suavizar curvas" aria-label="Armonizar líneas CAD">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4,18 10,6 15,15 20,6"/><circle cx="4" cy="18" r="1.5"/><circle cx="20" cy="6" r="1.5"/></svg>
+        <span>Armonizar</span>
+      </button>
+      <button id="action-harmonize-undo" class="kpk-action-btn" title="Deshacer última armonización" aria-label="Deshacer armonización" disabled style="opacity:0.45;cursor:not-allowed">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9,14 4,9 9,4"/><path d="M20,20v-7a4,4 0 0 0 -4,-4H4"/></svg>
+        <span>Revertir</span>
+      </button>
+    </div>
+
     <div class="kpk-section-label">DATOS</div>
 
     <div class="kpk-actions-row">
@@ -624,6 +640,7 @@
 
   <!-- Ferrari Core: State → DOMCache → Camera → RAF → Init -->
   <script src="js/core/f-math-scale.js?v=12"></script>
+  <script src="js/core/f-harmonize.js?v=1"></script>
   <script src="js/core/f-state.js?v=12"></script>
   <script src="js/tools/f-amenities-catalog.js?v=1"></script>
   <script src="js/core/f-geo.js?v=24"></script>
@@ -635,18 +652,18 @@
 
   <!-- Ferrari Render: sync → paths → overlay -->
   <script src="js/render/f-svg-sync.js?v=16"></script>
-  <script src="js/render/f-svg-paths.js?v=37"></script>
+  <script src="js/render/f-svg-paths.js?v=39"></script>
   <script src="js/render/f-smart-pins.js?v=3"></script>
   <script src="js/render/f-overlay.js?v=13"></script>
   <script src="js/render/f-geo-pins.js?v=32"></script>
 
   <!-- Ferrari UI -->
   <script src="js/ui/f-draggable.js?v=1"></script>
-  <script src="js/ui/f-panel.js?v=23"></script>
+  <script src="js/ui/f-panel.js?v=24"></script>
   <script src="js/ui/f-hud.js?v=20"></script>
   <script src="js/tools/f-street-network.js?v=16"></script>
   <script src="js/ui/f-persist.js?v=20"></script>
-  <script src="js/ui/f-brand-dock.js?v=20"></script>
+  <script src="js/ui/f-brand-dock.js?v=21"></script>
   <script src="js/ui/f-buyer-dock.js?v=20"></script>
   <script src="js/ui/f-lote-panel.js?v=20"></script>
   <script src="js/ui/f-gallery.js?v=12"></script>
@@ -655,13 +672,13 @@
   <script src="js/ui/f-tourism.js?v=15"></script>
 
   <!-- Ferrari Tools -->
-  <script src="js/tools/f-draw-lote.js?v=17"></script>
-  <script src="js/tools/f-draw-calle.js?v=16"></script>
+  <script src="js/tools/f-draw-lote.js?v=18"></script>
+  <script src="js/tools/f-draw-calle.js?v=17"></script>
   <script src="js/tools/f-draw-retorno.js?v=3"></script>
   <script src="js/tools/f-draw-division.js?v=4"></script>
   <script src="js/tools/f-draw-hilera.js?v=12"></script>
   <script src="js/tools/f-eraser.js?v=14"></script>
-  <script src="js/tools/f-edit.js?v=21"></script>
+  <script src="js/tools/f-edit.js?v=22"></script>
   <script src="js/tools/f-link-lotes.js?v=1"></script>
   <script src="js/tools/f-add-pin.js?v=13"></script>
   <script src="js/tools/f-architect-vision.js?v=6"></script>

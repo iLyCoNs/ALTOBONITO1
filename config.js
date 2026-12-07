@@ -5,7 +5,7 @@
 
 (function() {
   window.KPK_CONFIG = {
-    configVersion: 15,
+    configVersion: 16,
     plan: 'basic',
     architectVisionEndpoint: '/api/architect/analyze',
 
