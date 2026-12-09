@@ -237,12 +237,14 @@
       return;
     }
 
-    // Un trazado que parte y termina sobre el perímetro de un Lote Libre
-    // representa una subdivisión o un lote adyacente, no un polígono aislado. Ambos lotes
-    // reutilizan exactamente el mismo trazado para impedir huecos o solapes.
+    // Un trazado que parte y termina sobre el perímetro de un mismo Lote Libre
+    // sin enganchar otros lotes o calles intermedias representa subdivisión / anexo adyacente.
     const firstSnap = _pointSnapMeta[0];
     const lastSnap = _pointSnapMeta[pts.length - 1];
-    const explicitSameLotSnap = firstSnap && lastSnap && firstSnap.lotId === lastSnap.lotId;
+    const touchedOtherLotOrStreet = _pointSnapMeta.some(m =>
+      m && ((m.lotId && (!firstSnap || m.lotId !== firstSnap.lotId)) || m.type === 'street-edge')
+    );
+    const explicitSameLotSnap = firstSnap && lastSnap && firstSnap.lotId && firstSnap.lotId === lastSnap.lotId && !touchedOtherLotOrStreet;
     if (tipo === 'lote-libre' && pts.length >= 3 && explicitSameLotSnap) {
       const split = _splitExistingFreeLot(pts, firstSnap.lotId);
       if (split) {
@@ -272,6 +274,45 @@
       ? window.FerrariHarmonize.dedupePolygonPoints(pts, 0.15)
       : pts;
 
+    // Si algún vértice nuevo cayó sobre el borde intermedio de un lote vecino,
+    // insertar ese punto compartido en la arista vecina para unir costuras al instante.
+    if (tipo === 'lote-libre' && window.FerrariMathScale) {
+      const touchedLots = new Map();
+      _pointSnapMeta.forEach((m, idx) => {
+        if (m && m.type === 'lot-edge' && m.lotId && pts[idx]) {
+          if (!touchedLots.has(m.lotId)) touchedLots.set(m.lotId, []);
+          touchedLots.get(m.lotId).push(pts[idx]);
+        }
+      });
+      if (touchedLots.size > 0) {
+        const nextLines = (window.allDrawnLines || []).slice();
+        let stitched = false;
+        touchedLots.forEach((snapPts, lotId) => {
+          const li = nextLines.findIndex(l => l && l.id === lotId && Array.isArray(l.puntos) && l.puntos.length >= 3);
+          if (li === -1) return;
+          const lot = nextLines[li];
+          const polyG = lot.puntos.map(_lotPointToGround);
+          const inserts = [];
+          snapPts.forEach(sp => {
+            const b = _nearestLotBoundary(_lotPointToGround(sp), polyG);
+            if (b && b.dist < 0.35 && b.t > 0.01 && b.t < 0.99) {
+              const aG = polyG[b.edge];
+              const cG = polyG[(b.edge + 1) % polyG.length];
+              if (Math.hypot(b.point.x - aG.x, b.point.z - aG.z) > 0.18 &&
+                  Math.hypot(b.point.x - cG.x, b.point.z - cG.z) > 0.18) {
+                inserts.push({ edge: b.edge, t: b.t, point: _lotPointToGround(sp) });
+              }
+            }
+          });
+          if (inserts.length) {
+            nextLines[li] = Object.assign({}, lot, { puntos: _insertLotBoundaryPoints(lot.puntos, inserts) });
+            stitched = true;
+          }
+        });
+        if (stitched) window.FerrariState.replaceAll(nextLines);
+      }
+    }
+
     // Contar lotes existentes para autonumerar
     const numLotes = window.allDrawnLines.filter(l => l.tipo.startsWith('lote') || l.tipo.startsWith('franja')).length;
 
@@ -288,6 +329,7 @@
     window.FerrariUI && window.FerrariUI.showToast(`Lote guardado (${cleanPts.length} vértices)`, 'success');
 
     // Limpiar overlay y comenzar uno nuevo
+    window.FerrariOverlay.setSnapHint && window.FerrariOverlay.setSnapHint(null);
     window.FerrariOverlay.startDrawing([]);
     _pointSnapMeta = [];
     _lastSnapMeta = null;
@@ -318,22 +360,36 @@
 
   // ─── HELPERS ────────────────────────────────────────────────────
 
-  const SNAP_RADIUS_PX = 12;
+  const SNAP_RADIUS_PX = 14;
 
   function _resolveDrawPoint(e, rawPitch, rawYaw) {
+    if (e && e.altKey) {
+      _lastSnapMeta = null;
+      window.FerrariOverlay && window.FerrariOverlay.setSnapHint && window.FerrariOverlay.setSnapHint(null);
+      return [rawPitch, rawYaw];
+    }
     let [pitch, yaw] = _findSnapPoint(e, rawPitch, rawYaw);
     const snapped = (pitch !== rawPitch || yaw !== rawYaw);
+    let hint = _lastSnapMeta ? {
+      type: _lastSnapMeta.type || 'vertex',
+      label: _lastSnapMeta.label || 'Vértice',
+      pitch,
+      yaw
+    } : null;
+
     if (!snapped && e && e.shiftKey && window.FerrariHarmonize && window.FerrariHarmonize.snapOrthoFromSegment) {
       const activePts = window.FerrariOverlay.getActivePoints();
       if (activePts.length >= 2) {
         [pitch, yaw] = window.FerrariHarmonize.snapOrthoFromSegment(activePts, [pitch, yaw]);
+        hint = { type: 'ortho', label: 'Ortogonal 90°', pitch, yaw };
       }
     }
+    window.FerrariOverlay && window.FerrariOverlay.setSnapHint && window.FerrariOverlay.setSnapHint(hint);
     return [pitch, yaw];
   }
 
   /**
-   * Busca si el cursor está cerca de algún vértice existente para hacer Snap magnético.
+   * Busca si el cursor está cerca de algún vértice o borde existente (multi-lote + calles + KMZ).
    */
   function _findSnapPoint(e, rawPitch, rawYaw) {
     _lastSnapMeta = null;
@@ -347,56 +403,50 @@
     const my = clientY - rect.top;
 
     const proj = window.FerrariCamera.getProjectionParams();
-    let snapDistVertex = Infinity;
-    let snapPitchVertex = null;
-    let snapYawVertex = null;
-    let snapLotIdVertex = null;
+    let bestVertex = null; // { dist, pitch, yaw, lotId, type, label }
+    let bestEdge   = null; // { dist, pitch, yaw, lotId, type, label }
 
-    let snapDistEdge = Infinity;
-    let snapPitchEdge = null;
-    let snapYawEdge = null;
-    let snapLotIdEdge = null;
-    let bestLotSnap = null;
+    const getClosestOnSegment = (px, py, x1, y1, x2, y2) => {
+      const l2 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
+      if (l2 === 0) return { x: x1, y: y1 };
+      let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+      t = Math.max(0, Math.min(1, t));
+      return { x: x1 + t * (x2 - x1), y: y1 + t * (y2 - y1) };
+    };
 
     for (const line of window.allDrawnLines) {
       if (!line.puntos) continue;
-      if (_snapTargetLotId && line.id !== _snapTargetLotId) continue;
-      
+      // Multi-snap abierto: permite unir vértices de Lote A, Lote B y Solera de calle en un mismo trazo.
+
       const isCalle = (line.tipo === 'calle' || line.tipo === 'calle-curva-arq2');
       const isLote = (line.tipo === 'lote-libre' || line.tipo === 'lote-organico');
+      if (!isCalle && !isLote && line.tipo !== 'calle-retorno') continue;
       const snapPoints = isCalle ? (line._streetPolygon || line.puntos) : line.puntos;
 
-      const getClosestOnSegment = (px, py, x1, y1, x2, y2) => {
-        const l2 = (x2 - x1)**2 + (y2 - y1)**2;
-        if (l2 === 0) return { x: x1, y: y1 };
-        let t = ((px - x1)*(x2 - x1) + (py - y1)*(y2 - y1)) / l2;
-        t = Math.max(0, Math.min(1, t));
-        return { x: x1 + t * (x2 - x1), y: y1 + t * (y2 - y1) };
-      };
-
-      // 1. Siempre evaluar vértices primero (prioridad máxima)
+      // 1. Vértices existentes (máxima prioridad para cerrar costuras limpias)
       for (const pt of snapPoints) {
         const cam = window.FerrariCamera.getCam(pt[0], pt[1]);
         if (cam.z <= 0.0001) continue;
-        
+
         const pxPt = window.FerrariCamera.camToPixel(cam, proj);
-        const dist = Math.sqrt((pxPt.px - mx)**2 + (pxPt.py - my)**2);
-        
-        const vertexRadius = isLote ? 11 : SNAP_RADIUS_PX;
-        if (dist < vertexRadius && dist < snapDistVertex) {
-          snapDistVertex = dist;
-          snapPitchVertex = pt[0];
-          snapYawVertex = pt[1];
-          snapLotIdVertex = isLote ? line.id : null;
-          if (isLote && (!bestLotSnap || dist < bestLotSnap.dist)) {
-            bestLotSnap = { pitch: pt[0], yaw: pt[1], lotId: line.id, dist };
-          }
+        const dist = Math.hypot(pxPt.px - mx, pxPt.py - my);
+
+        const vertexRadius = isLote ? 14 : SNAP_RADIUS_PX;
+        if (dist < vertexRadius && (!bestVertex || dist < bestVertex.dist)) {
+          bestVertex = {
+            dist,
+            pitch: pt[0],
+            yaw: pt[1],
+            lotId: isLote ? line.id : null,
+            type: isLote ? 'vertex' : 'street-edge',
+            label: isLote ? 'Vértice lote' : 'Solera'
+          };
         }
       }
 
-      // 2. Calles y lotes permiten capturar cualquier punto de su borde.
-      // Esto hace que el cierre compartido sea matemáticamente idéntico.
+      // 2. Bordes reales de lotes o solera visible de calles
       if ((isCalle && line._streetPolygon) || isLote) {
+        const edgeRadius = isLote ? 11 : SNAP_RADIUS_PX;
         for (let j = 0; j < snapPoints.length; j++) {
           const pt1 = snapPoints[j];
           const isClosed = isLote || !!line._streetPolygon;
@@ -411,22 +461,27 @@
           const s2 = window.FerrariCamera.camToPixel(cam2, proj);
 
           const closest = getClosestOnSegment(mx, my, s1.px, s1.py, s2.px, s2.py);
-          const dist = Math.sqrt((closest.x - mx)**2 + (closest.y - my)**2);
+          const dist = Math.hypot(closest.x - mx, closest.y - my);
 
-          const edgeRadius = isLote ? 11 : SNAP_RADIUS_PX;
-          if (dist < edgeRadius && dist < snapDistEdge) {
-            snapDistEdge = dist;
+          // Prioridad sutil a bordes de lote sobre borde de calle si empatan
+          const effDist = isLote ? dist : dist + 1.5;
+          if (dist < edgeRadius && (!bestEdge || effDist < bestEdge.effDist)) {
             const viewer = window.Ferrari && window.Ferrari.viewer;
             if (viewer) {
               const res = viewer.mouseEventToCoords({
                 clientX: closest.x + rect.left,
                 clientY: closest.y + rect.top
               });
-              snapPitchEdge = res[0];
-              snapYawEdge = res[1];
-              snapLotIdEdge = isLote ? line.id : null;
-              if (isLote && (!bestLotSnap || dist < bestLotSnap.dist)) {
-                bestLotSnap = { pitch: res[0], yaw: res[1], lotId: line.id, dist };
+              if (res && !isNaN(res[0]) && !isNaN(res[1])) {
+                bestEdge = {
+                  dist,
+                  effDist,
+                  pitch: res[0],
+                  yaw: res[1],
+                  lotId: isLote ? line.id : null,
+                  type: isLote ? 'lot-edge' : 'street-edge',
+                  label: isLote ? 'Borde lote' : 'Solera'
+                };
               }
             }
           }
@@ -434,60 +489,29 @@
       }
     }
 
-    // Una vez elegido un lote objetivo, cualquier punto que no esté realmente
-    // cerca de su borde queda libre. Calles, calcos y otros lotes no intervienen.
-    if (_snapTargetLotId) {
-      if (bestLotSnap) {
-        _lastSnapMeta = { lotId: bestLotSnap.lotId };
-        return [bestLotSnap.pitch, bestLotSnap.yaw];
-      }
-      return [rawPitch, rawYaw];
-    }
-
-    // 1b. Vértices del calco KMZ (prioridad al calco para calcado preciso)
+    // 1b. Vértices del calco KMZ
     if (window.FerrariKmzCalco && window.FerrariKmzCalco.findSnapNearPixel) {
       const kmzSnap = window.FerrariKmzCalco.findSnapNearPixel(mx, my, SNAP_RADIUS_PX + 4);
       if (kmzSnap) {
-        snapDistVertex = 0;
-        snapPitchVertex = kmzSnap[0];
-        snapYawVertex = kmzSnap[1];
-        snapLotIdVertex = null;
+        _lastSnapMeta = { lotId: null, type: 'kmz', label: 'Calco KMZ' };
+        return [kmzSnap[0], kmzSnap[1]];
       }
     }
 
-    // Para Lote Libre, un contorno de lote tiene prioridad sobre una calle
-    // cercana. Esto permite iniciar correctamente una subdivisión.
-    if (bestLotSnap && snapDistVertex !== 0) {
-      _lastSnapMeta = { lotId: bestLotSnap.lotId };
-      return [bestLotSnap.pitch, bestLotSnap.yaw];
-    }
-    
-    // Seleccionar el snap más cercano (borde vs vértice)
-    let bestPitch = rawPitch;
-    let bestYaw = rawYaw;
-    
-    if (snapPitchVertex !== null && snapPitchEdge !== null) {
-      // Prioridad sutil al vértice si la diferencia es mínima (ej: 5px)
-      if (snapDistVertex <= snapDistEdge + 5) {
-        bestPitch = snapPitchVertex;
-        bestYaw = snapYawVertex;
-        if (snapLotIdVertex) _lastSnapMeta = { lotId: snapLotIdVertex };
-      } else {
-        bestPitch = snapPitchEdge;
-        bestYaw = snapYawEdge;
-        if (snapLotIdEdge) _lastSnapMeta = { lotId: snapLotIdEdge };
-      }
-    } else if (snapPitchVertex !== null) {
-      bestPitch = snapPitchVertex;
-      bestYaw = snapYawVertex;
-      if (snapLotIdVertex) _lastSnapMeta = { lotId: snapLotIdVertex };
-    } else if (snapPitchEdge !== null) {
-      bestPitch = snapPitchEdge;
-      bestYaw = snapYawEdge;
-      if (snapLotIdEdge) _lastSnapMeta = { lotId: snapLotIdEdge };
+    // Elegir entre vértice (con +5px de preferencia sobre borde) o borde
+    let chosen = null;
+    if (bestVertex && bestEdge) {
+      chosen = bestVertex.dist <= bestEdge.dist + 5 ? bestVertex : bestEdge;
+    } else {
+      chosen = bestVertex || bestEdge;
     }
 
-    return [bestPitch, bestYaw];
+    if (chosen) {
+      _lastSnapMeta = { lotId: chosen.lotId || null, type: chosen.type, label: chosen.label };
+      return [chosen.pitch, chosen.yaw];
+    }
+
+    return [rawPitch, rawYaw];
   }
 
   /**

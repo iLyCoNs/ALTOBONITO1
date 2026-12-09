@@ -32,6 +32,12 @@
   let _previewPath    = null;        // SVGPathElement — línea de preview
   let _cursorCircle   = null;        // SVGCircleElement — cursor
   let _closeHover     = false;       // true cuando el cursor está cerca del primer vértice
+  let _snapHint       = null;        // { type, label, pitch, yaw } | null
+  let _snapRingEl     = null;        // SVGCircleElement — aro OSNAP activo
+  let _snapPillRect   = null;        // SVGRectElement — fondo etiqueta OSNAP
+  let _snapPillText   = null;        // SVGTextElement — etiqueta OSNAP
+  let _unweldedHints  = [];          // Array<{ pitch, yaw }>
+  let _unweldedEls    = [];          // SVGCircleElement[] pool
 
   // Scratch para getCamFastInto (evita 6 trig + alloc por punto por frame)
   const _ovPt   = [0, 0];
@@ -117,20 +123,48 @@
 
     if (_previewPath  && _previewPath.parentNode)  _previewPath.remove();
     if (_cursorCircle && _cursorCircle.parentNode)  _cursorCircle.remove();
+    if (_snapRingEl   && _snapRingEl.parentNode)    _snapRingEl.remove();
+    if (_snapPillRect && _snapPillRect.parentNode)  _snapPillRect.remove();
+    if (_snapPillText && _snapPillText.parentNode)  _snapPillText.remove();
+    _unweldedEls.forEach(c => { if (c && c.parentNode) c.remove(); });
+    _unweldedEls  = [];
     _previewPath  = null;
     _cursorCircle = null;
+    _snapRingEl   = null;
+    _snapPillRect = null;
+    _snapPillText = null;
 
     _activePoints   = [];
     _cursorPitch    = null;
     _cursorYaw      = null;
     _closeHover     = false;
+    _snapHint       = null;
+    _unweldedHints  = [];
   }
 
   /**
-   * Retorna si hay un dibujo activo en curso.
+   * Establece o limpia el indicador visual OSNAP bajo el cursor.
+   * @param {{type:string,label:string,pitch:number,yaw:number}|null} hint
+   */
+  function setSnapHint(hint) {
+    _snapHint = (hint && hint.pitch != null && hint.yaw != null) ? hint : null;
+    updateDrawOverlay();
+  }
+
+  /**
+   * Marca esquinas sin soldar mientras el editor está activo.
+   * @param {Array<{pitch:number,yaw:number}>} list
+   */
+  function setUnweldedHints(list) {
+    _unweldedHints = Array.isArray(list) ? list : [];
+    updateDrawOverlay();
+  }
+
+  /**
+   * Retorna si hay un dibujo activo o indicadores OSNAP en curso.
    */
   function hasActiveDrawing() {
-    return _activePoints.length > 0 || _cursorPitch !== null;
+    return _activePoints.length > 0 || _cursorPitch !== null || _snapHint !== null || _unweldedHints.length > 0;
   }
 
   /**
@@ -207,10 +241,87 @@
    * Solo cuando hasActiveDrawing() es true.
    * Proyecta todos los puntos activos y actualiza cx/cy de cada círculo.
    */
+  function _ensureSnapEls() {
+    const overlay = _getOverlay();
+    if (!overlay) return false;
+    if (!_snapRingEl) {
+      _snapRingEl = _createCircle(11, 'kpk-osnap-ring');
+      overlay.appendChild(_snapRingEl);
+    }
+    if (!_snapPillRect) {
+      _snapPillRect = document.createElementNS(SVG_NS, 'rect');
+      _snapPillRect.setAttribute('x', -9999);
+      _snapPillRect.setAttribute('y', -9999);
+      _snapPillRect.setAttribute('width', 80);
+      _snapPillRect.setAttribute('height', 19);
+      _snapPillRect.setAttribute('rx', 5);
+      _snapPillRect.setAttribute('class', 'kpk-osnap-pill');
+      overlay.appendChild(_snapPillRect);
+    }
+    if (!_snapPillText) {
+      _snapPillText = document.createElementNS(SVG_NS, 'text');
+      _snapPillText.setAttribute('x', -9999);
+      _snapPillText.setAttribute('y', -9999);
+      _snapPillText.setAttribute('class', 'kpk-osnap-label');
+      overlay.appendChild(_snapPillText);
+    }
+    return true;
+  }
+
+  function _hideSnapEls() {
+    if (_snapRingEl) { _snapRingEl.setAttribute('cx', -9999); _snapRingEl.setAttribute('cy', -9999); _snapRingEl.style.display = 'none'; }
+    if (_snapPillRect) { _snapPillRect.setAttribute('x', -9999); _snapPillRect.setAttribute('y', -9999); _snapPillRect.style.display = 'none'; }
+    if (_snapPillText) { _snapPillText.setAttribute('x', -9999); _snapPillText.setAttribute('y', -9999); _snapPillText.style.display = 'none'; }
+  }
+
+  function _updateUnweldedOverlay(proj) {
+    const overlay = _getOverlay();
+    if (!overlay) return;
+    const count = _unweldedHints.length;
+    while (_unweldedEls.length < count) {
+      const m = _createCircle(8, 'kpk-unwelded-marker');
+      overlay.insertBefore(m, overlay.firstChild);
+      _unweldedEls.push(m);
+    }
+    for (let i = 0; i < count; i++) {
+      const item = _unweldedHints[i];
+      const el = _unweldedEls[i];
+      _ovPt[0] = item.pitch; _ovPt[1] = item.yaw;
+      const cam = window.FerrariCamera.getCamFastInto(_ovPt, _ovCam);
+      if (cam.z > 0.0001) {
+        const pp = window.FerrariCamera.camToPixel(cam, proj);
+        if (pp.visible) {
+          el.setAttribute('cx', pp.px.toFixed(1));
+          el.setAttribute('cy', pp.py.toFixed(1));
+          el.style.display = '';
+          continue;
+        }
+      }
+      el.setAttribute('cx', -9999);
+      el.setAttribute('cy', -9999);
+      el.style.display = 'none';
+    }
+    for (let i = count; i < _unweldedEls.length; i++) {
+      _unweldedEls[i].setAttribute('cx', -9999);
+      _unweldedEls[i].setAttribute('cy', -9999);
+      _unweldedEls[i].style.display = 'none';
+    }
+  }
+
   function updateDrawOverlay() {
-    if (!_activePoints.length && _cursorPitch === null) return;
+    if (!_activePoints.length && _cursorPitch === null && !_snapHint && !_unweldedHints.length) {
+      _hideSnapEls();
+      for (let i = 0; i < _unweldedEls.length; i++) {
+        _unweldedEls[i].setAttribute('cx', -9999);
+        _unweldedEls[i].setAttribute('cy', -9999);
+        _unweldedEls[i].style.display = 'none';
+      }
+      return;
+    }
+    if (!window.FerrariCamera) return;
 
     const proj = window.FerrariCamera.getProjectionParams();
+    _updateUnweldedOverlay(proj);
 
     // ── Actualizar posición de círculos de vértices ───────────────
     for (let i = 0; i < _activePoints.length; i++) {
@@ -357,6 +468,46 @@
     } else if (_previewPath) {
       _previewPath.setAttribute('d', 'M -9999 -9999');
     }
+
+    // ── Indicador visual OSNAP (vértice, borde, solera, cierre, orto) ──
+    const effectiveSnap = (_closeHover && _activePoints.length >= 3)
+      ? { type: 'close', label: 'Cerrar lote', pitch: _activePoints[0][0], yaw: _activePoints[0][1] }
+      : _snapHint;
+
+    if (effectiveSnap && _ensureSnapEls()) {
+      _ovPt[0] = effectiveSnap.pitch; _ovPt[1] = effectiveSnap.yaw;
+      const sCam = window.FerrariCamera.getCamFastInto(_ovPt, _ovCam);
+      if (sCam.z > 0.0001) {
+        const sp = window.FerrariCamera.camToPixel(sCam, proj);
+        if (sp.visible) {
+          const sx = sp.px, sy = sp.py;
+          _snapRingEl.style.display = '';
+          _snapRingEl.setAttribute('cx', sx.toFixed(1));
+          _snapRingEl.setAttribute('cy', sy.toFixed(1));
+          _snapRingEl.setAttribute('r', effectiveSnap.type === 'close' ? '13' : '11');
+          _snapRingEl.setAttribute('class', 'kpk-osnap-ring kpk-osnap-ring--' + (effectiveSnap.type || 'vertex'));
+
+          const lblText = effectiveSnap.label || 'Snap';
+          const pillW = Math.max(58, lblText.length * 6.4 + 14);
+          const pillX = Math.min(proj.w - pillW - 8, sx + 14);
+          const pillY = Math.max(8, sy - 24);
+          _snapPillRect.style.display = '';
+          _snapPillRect.setAttribute('x', pillX.toFixed(1));
+          _snapPillRect.setAttribute('y', pillY.toFixed(1));
+          _snapPillRect.setAttribute('width', pillW.toFixed(0));
+          _snapPillText.style.display = '';
+          _snapPillText.setAttribute('x', (pillX + 7).toFixed(1));
+          _snapPillText.setAttribute('y', (pillY + 13).toFixed(1));
+          if (_snapPillText.textContent !== lblText) _snapPillText.textContent = lblText;
+        } else {
+          _hideSnapEls();
+        }
+      } else {
+        _hideSnapEls();
+      }
+    } else {
+      _hideSnapEls();
+    }
   }
 
   /**
@@ -395,6 +546,8 @@
     addPoint,
     removeLastPoint,
     setCursor,
+    setSnapHint,
+    setUnweldedHints,
     clearOverlay,
     hasActiveDrawing,
     getActivePoints,

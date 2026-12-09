@@ -893,30 +893,35 @@
     const baseF = 0.5 * proj.w;
     const scaleFactor = proj.f / baseF;
     const zoomScale = Math.pow(Math.max(0.45, scaleFactor), 0.58);
-    const unsharedW = Math.round(baseOuter * zoomScale * 100) / 100;
-    const sharedW   = Math.round(baseInner * zoomScale * 100) / 100;
-    const divW      = Math.round((baseInner * 1.07) * zoomScale * 100) / 100;
-    const strokeKey = unsharedW + '|' + sharedW + '|' + (showCasing ? 1 : 0);
+    // Escala proporcional al ancho real del visor (celular o embed estrecho vs escritorio)
+    const widthRatio = Math.max(0.27, Math.min(1.0, Math.pow(Math.max(240, proj.w) / 1120, 1.08)));
+    const lineVpScale = Math.max(0.58, Math.min(1.0, Math.sqrt(Math.max(240, proj.w) / 960)));
+    const unsharedW = Math.round(baseOuter * zoomScale * lineVpScale * 100) / 100;
+    const sharedW   = Math.round(baseInner * zoomScale * lineVpScale * 100) / 100;
+    const divW      = Math.round((baseInner * 1.07) * zoomScale * lineVpScale * 100) / 100;
+    const sharedCasingPad = proj.w < 760 ? 0.65 : 1.4;
+    const unsharedCasingPad = proj.w < 760 ? 0.85 : 1.8;
+    const strokeKey = unsharedW + '|' + sharedW + '|' + sharedCasingPad + '|' + (showCasing ? 1 : 0);
 
     // Solo escribir atributos cuando el valor cambia (pan a fov fijo = constante)
     if (strokeKey !== _lastBorderStroke) {
       _lastBorderStroke = strokeKey;
       _elShared.style.strokeWidth = sharedW + 'px';
-      _elDivisionShared.style.strokeWidth = Math.max(1.2, divW) + 'px';
+      _elDivisionShared.style.strokeWidth = Math.max(proj.w < 760 ? 0.85 : 1.2, divW) + 'px';
       _elUnshared.style.strokeWidth = unsharedW + 'px';
       if (_elSharedCasing) {
-        _elSharedCasing.style.strokeWidth = (sharedW + 1.4).toFixed(2) + 'px';
+        _elSharedCasing.style.strokeWidth = (sharedW + sharedCasingPad).toFixed(2) + 'px';
         _elSharedCasing.style.display = showCasing ? '' : 'none';
       }
       if (_elUnsharedCasing) {
-        _elUnsharedCasing.style.strokeWidth = (unsharedW + 1.8).toFixed(2) + 'px';
+        _elUnsharedCasing.style.strokeWidth = (unsharedW + unsharedCasingPad).toFixed(2) + 'px';
         _elUnsharedCasing.style.display = showCasing ? '' : 'none';
       }
     }
 
-    const dashScale = Math.max(0.55, Math.min(2.2, zoomScale));
-    const dashBase = Math.round(11 * dashScale);
-    const gapBase = Math.round(7 * dashScale);
+    const dashScale = Math.max(0.26, Math.min(2.2, zoomScale * widthRatio));
+    const dashBase = Math.max(2.8, Math.round(11 * dashScale * 10) / 10);
+    const gapBase  = Math.max(2.0, Math.round(7  * dashScale * 10) / 10);
     const dashStr = dashBase + ' ' + gapBase;
     if (dashStr !== _lastBorderDash) {
       _lastBorderDash = dashStr;
@@ -935,9 +940,10 @@
         break;
       }
     }
-    const divisionScale = Math.max(0.65, Math.min(2.2, zoomScale));
+    const divisionScale = Math.max(0.28, Math.min(2.2, zoomScale * widthRatio));
     _elDivisionShared.setAttribute('stroke-dasharray',
-      Math.round(divisionDash * divisionScale) + ' ' + Math.round(divisionGap * divisionScale));
+      Math.max(2.6, Math.round(divisionDash * divisionScale * 10) / 10) + ' ' +
+      Math.max(3.6, Math.round(divisionGap * divisionScale * 10) / 10));
 
     _updateHoverEdges(proj, scaleFactor);
   }

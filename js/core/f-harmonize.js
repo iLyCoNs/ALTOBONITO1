@@ -1821,29 +1821,138 @@
   }
 
   /**
+   * Calcula tolerancias adaptativas según la escala mediana de los lotes del proyecto.
+   * Garantiza consistencia en parcelas amplias (~70m+) y lotes urbanos estrechos (~12m)
+   * manteniendo compatibilidad con overrides explícitos.
+   */
+  function _computeAdaptiveTolerances(polys, rawOptions) {
+    const raw = rawOptions || {};
+    const sizes = [];
+    for (let i = 0; i < polys.length; i++) {
+      const a = _area2D(polys[i].pts);
+      if (a > 4) sizes.push(Math.sqrt(a));
+    }
+    if (!sizes.length) return { scale: 1, weldTolM: 0.55, tTolM: 0.65, chainMaxDevM: 0.70 };
+    sizes.sort(function (a, b) { return a - b; });
+    const med = sizes[Math.floor(sizes.length / 2)];
+    const scale = Math.max(0.72, Math.min(1.85, med / 32));
+    const useAdapt = raw.adaptive !== false;
+    return {
+      scale: Math.round(scale * 100) / 100,
+      weldTolM: raw.weldTolM != null ? raw.weldTolM : (useAdapt ? Math.round(Math.max(0.40, Math.min(1.15, 0.55 * scale)) * 100) / 100 : 0.55),
+      tTolM: raw.tTolM != null ? raw.tTolM : (useAdapt ? Math.round(Math.max(0.45, Math.min(1.35, 0.65 * scale)) * 100) / 100 : 0.65),
+      chainMaxDevM: raw.chainMaxDevM != null ? raw.chainMaxDevM : (useAdapt ? Math.round(Math.max(0.48, Math.min(1.35, 0.70 * scale)) * 100) / 100 : 0.70)
+    };
+  }
+
+  /**
+   * Devuelve la lista de vértices de lotes que quedaron cerca de otro vértice o borde
+   * sin compartir coordenadas exactas (útil para diagnóstico visual en Modo Editar).
+   */
+  function findUnweldedVertices(lines, options) {
+    const raw = options || {};
+    const alt = raw.altitudeM || DEFAULT_ALT;
+    const arr = Array.isArray(lines) ? lines : [];
+    const libres = arr.filter(function (l) { return l && l.tipo === 'lote-libre' && Array.isArray(l.puntos) && l.puntos.length >= 3; });
+    const retornos = _extractRoundabouts(arr, alt);
+    const polys = libres.map(function (l) {
+      return {
+        id: l.id,
+        titulo: l.titulo,
+        ref: l,
+        pts: l.puntos.map(function (p) { return toGround(p, alt); })
+      };
+    });
+    const adapt = _computeAdaptiveTolerances(polys, raw);
+    const weldTol = Math.max(adapt.weldTolM, 0.65);
+    const tTol = Math.max(adapt.tTolM, 0.75);
+    const found = [];
+    const seenKeys = new Set();
+
+    for (let i = 0; i < polys.length; i++) {
+      const gi = polys[i].pts;
+      for (let vi = 0; vi < gi.length; vi++) {
+        const p1 = gi[vi];
+        const r1 = _isNearRoundabout(p1.x, p1.z, retornos, 0.85);
+        const onArcExact = r1 && Math.abs(Math.hypot(p1.x - r1.cx, p1.z - r1.cz) - r1.R) < 0.04;
+        let bestDist = Infinity;
+        let bestKind = null;
+
+        for (let j = 0; j < polys.length; j++) {
+          if (i === j) continue;
+          const gj = polys[j].pts;
+          for (let vj = 0; vj < gj.length; vj++) {
+            const p2 = gj[vj];
+            const d = Math.hypot(p1.x - p2.x, p1.z - p2.z);
+            if (d > 0.006 && d < weldTol && d < bestDist) {
+              if (onArcExact && Math.abs(Math.hypot(p2.x - r1.cx, p2.z - r1.cz) - r1.R) < 0.04) continue;
+              bestDist = d;
+              bestKind = 'corner';
+            }
+          }
+          for (let e = 0; e < gj.length; e++) {
+            const a = gj[e], b = gj[(e + 1) % gj.length];
+            const res = _projSeg(p1, a, b);
+            if (res.t > 0.02 && res.t < 0.98 && res.dist > 0.01 && res.dist < tTol && res.dist < bestDist) {
+              if (Math.hypot(res.x - a.x, res.z - a.z) > 0.15 && Math.hypot(res.x - b.x, res.z - b.z) > 0.15) {
+                bestDist = res.dist;
+                bestKind = 'tjunc';
+              }
+            }
+          }
+        }
+
+        if (bestKind) {
+          const sp = libres[i].puntos[vi];
+          const key = sp[0].toFixed(4) + ',' + sp[1].toFixed(4);
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            found.push({
+              id: polys[i].id,
+              titulo: polys[i].titulo,
+              idx: vi,
+              pitch: sp[0],
+              yaw: sp[1],
+              distM: Math.round(bestDist * 1000) / 1000,
+              kind: bestKind
+            });
+          }
+        }
+      }
+    }
+    return found;
+  }
+
+  /**
    * Analiza el estado geométrico actual sin mutar los datos e identifica riesgos de topología vial/rotondas.
    */
   function analyze(lines, options) {
-    const opts = Object.assign({
-      minEdgeM: 0.18,
-      weldTolM: 0.55,
-      chainMaxDevM: 0.70,
-      tTolM: 0.65,
-      altitudeM: DEFAULT_ALT
-    }, options || {});
-
+    const rawOpts = options || {};
+    const alt = rawOpts.altitudeM || DEFAULT_ALT;
     const arr = Array.isArray(lines) ? lines : [];
     const libres = arr.filter(function (l) { return l && l.tipo === 'lote-libre' && Array.isArray(l.puntos) && l.puntos.length >= 3; });
     const calles = arr.filter(function (l) { return l && (l.tipo === 'calle' || l.tipo === 'calle-curva-arq2') && Array.isArray(l.puntos) && l.puntos.length >= 2; });
-    const retornos = _extractRoundabouts(arr, opts.altitudeM);
+    const retornos = _extractRoundabouts(arr, alt);
 
     const polys = libres.map(function (l) {
       return {
         id: l.id,
         titulo: l.titulo,
-        pts: l.puntos.map(function (p) { return toGround(p, opts.altitudeM); })
+        pts: l.puntos.map(function (p) { return toGround(p, alt); })
       };
     });
+
+    const adapt = _computeAdaptiveTolerances(polys, rawOpts);
+    const opts = Object.assign({
+      minEdgeM: 0.18,
+      weldTolM: adapt.weldTolM,
+      chainMaxDevM: adapt.chainMaxDevM,
+      tTolM: adapt.tTolM,
+      altitudeM: alt
+    }, rawOpts);
+    if (rawOpts.weldTolM == null) opts.weldTolM = adapt.weldTolM;
+    if (rawOpts.chainMaxDevM == null) opts.chainMaxDevM = adapt.chainMaxDevM;
+    if (rawOpts.tTolM == null) opts.tTolM = adapt.tTolM;
 
     let duplicateCount = 0;
     let spikeCount = 0;
@@ -1954,6 +2063,12 @@
       roundaboutCrossedStreets: streetTopo.crossedRetornos,
       streetIntersections: streetTopo.intersections,
       streetKinks: streetTopo.kinks,
+      adaptiveScale: adapt.scale,
+      recommendedOpts: {
+        weldTolM: adapt.weldTolM,
+        tTolM: adapt.tTolM,
+        chainMaxDevM: adapt.chainMaxDevM
+      },
       warnings: warnings
     };
   }
@@ -1963,6 +2078,26 @@
    * No muta el arreglo original; devuelve una copia limpia y métricas.
    */
   function harmonize(lines, options) {
+    const rawOpts = options || {};
+    const alt = rawOpts.altitudeM || DEFAULT_ALT;
+    const cloned = JSON.parse(JSON.stringify(Array.isArray(lines) ? lines : []));
+    const libres = cloned.filter(function (l) { return l && l.tipo === 'lote-libre' && Array.isArray(l.puntos) && l.puntos.length >= 3; });
+    const retornos = _extractRoundabouts(cloned, alt);
+
+    const beforeGround = [];
+    const polys = libres.map(function (l) {
+      const g = l.puntos.map(function (p) { return toGround(p, alt); });
+      beforeGround.push({ id: l.id, titulo: l.titulo, pts: g.map(function (p) { return { x: p.x, z: p.z }; }) });
+      return {
+        ref: l,
+        id: l.id,
+        titulo: l.titulo,
+        origPts: g.map(function (p) { return { x: p.x, z: p.z }; }),
+        pts: g
+      };
+    });
+
+    const adapt = _computeAdaptiveTolerances(polys, rawOpts);
     const opts = Object.assign({
       cleanDuplicates: true,
       weldCorners: true,
@@ -1973,28 +2108,14 @@
       harmonizeRoundabouts: true,
       smoothStreets: true,
       minEdgeM: 0.18,
-      weldTolM: 0.55,
-      chainMaxDevM: 0.70,
-      tTolM: 0.65,
-      altitudeM: DEFAULT_ALT
-    }, options || {});
-
-    const cloned = JSON.parse(JSON.stringify(Array.isArray(lines) ? lines : []));
-    const libres = cloned.filter(function (l) { return l && l.tipo === 'lote-libre' && Array.isArray(l.puntos) && l.puntos.length >= 3; });
-    const retornos = _extractRoundabouts(cloned, opts.altitudeM);
-
-    const beforeGround = [];
-    const polys = libres.map(function (l) {
-      const g = l.puntos.map(function (p) { return toGround(p, opts.altitudeM); });
-      beforeGround.push({ id: l.id, titulo: l.titulo, pts: g.map(function (p) { return { x: p.x, z: p.z }; }) });
-      return {
-        ref: l,
-        id: l.id,
-        titulo: l.titulo,
-        origPts: g.map(function (p) { return { x: p.x, z: p.z }; }),
-        pts: g
-      };
-    });
+      weldTolM: adapt.weldTolM,
+      chainMaxDevM: adapt.chainMaxDevM,
+      tTolM: adapt.tTolM,
+      altitudeM: alt
+    }, rawOpts);
+    if (rawOpts.weldTolM == null) opts.weldTolM = adapt.weldTolM;
+    if (rawOpts.chainMaxDevM == null) opts.chainMaxDevM = adapt.chainMaxDevM;
+    if (rawOpts.tTolM == null) opts.tTolM = adapt.tTolM;
 
     let removedDups = 0;
     let removedSpikes = 0;
@@ -2218,6 +2339,7 @@
     analyze: analyze,
     harmonize: harmonize,
     harmonizeStreetsOnly: harmonizeStreetsOnly,
+    findUnweldedVertices: findUnweldedVertices,
     fairCurvedStreet: fairCurvedStreet,
     smoothStreetPoints: smoothStreetPoints,
     snapOrthoFromSegment: snapOrthoFromSegment,
